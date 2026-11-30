@@ -7,6 +7,7 @@ import 'package:dio/dio.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:flutter_fullscreen/flutter_fullscreen.dart';
 import 'package:flutter_video_test/classes/errors.dart';
 import 'package:flutter_video_test/classes/frame_ticker_position.dart';
 import 'package:flutter_video_test/classes/system_data_login_file.dart';
@@ -27,7 +28,12 @@ import 'cache_download/page_reloader_stub.dart'
 import 'cache_download/media_cacher_stub.dart'
     if (dart.library.js_interop) 'cache_download/media_cacher.dart';
 
-void main() => runApp(const VideoApp());
+void main() async {
+  WidgetsFlutterBinding.ensureInitialized();
+  await FullScreen.ensureInitialized();
+
+  runApp(const VideoApp());
+}
 
 class VideoApp extends StatefulWidget {
   const VideoApp({
@@ -52,6 +58,9 @@ class _VideoAppState extends State<VideoApp> with WidgetsBindingObserver {
   );
   final FocusNode _settingsButtonFocusNode = FocusNode(
     debugLabel: 'Settings button',
+  );
+  final FocusNode _fullScreenButtonFocusNode = FocusNode(
+    debugLabel: 'Full Screen button',
   );
 
   // Lists.
@@ -96,6 +105,8 @@ class _VideoAppState extends State<VideoApp> with WidgetsBindingObserver {
   bool _showSettings = false;
   bool _isNextPlaylistButtonHovered = false;
   bool _isSettingsButtonHovered = false;
+  bool _isFullScreenButtonHovered = false;
+  bool _isFullScreen = true;
 
   // Indices
   int _currentLinkIndex = 0;
@@ -147,10 +158,13 @@ class _VideoAppState extends State<VideoApp> with WidgetsBindingObserver {
 
     SystemChrome.setEnabledSystemUIMode(SystemUiMode.immersiveSticky);
 
-    
+    // enable fullscreen
+    FullScreen.setFullScreen(true);
+
     super.initState();
     _nextPlaylistButtonFocusNode.addListener(_handleButtonFocusChange);
     _settingsButtonFocusNode.addListener(_handleButtonFocusChange);
+    _fullScreenButtonFocusNode.addListener(_handleButtonFocusChange);
     unawaited(WakelockPlus.enable());
     if (kIsWeb) {
       _reloadTimer = Timer(const Duration(hours: 12), reloadPage);
@@ -1199,6 +1213,7 @@ class _VideoAppState extends State<VideoApp> with WidgetsBindingObserver {
             return ActivityMonitor(
               nextPlaylistButtonFocusNode: _nextPlaylistButtonFocusNode,
               settingsButtonFocusNode: _settingsButtonFocusNode,
+              fullScreenButtonFocusNode: _fullScreenButtonFocusNode,
               isSettingsOpen: _showSettings,
               onVisibilityChanged: (visible) {
                 if (_showButtons == visible) return;
@@ -1834,6 +1849,11 @@ class _VideoAppState extends State<VideoApp> with WidgetsBindingObserver {
           top: 16,
           child: _buildSettingsButton(buttonColor, buttonHoverColor),
         ),
+        Positioned(
+          left: 16,
+          top: 16,
+          child: _buildFullScreenButton(Colors.transparent, Color.fromARGB(100, 100, 100, 100)),
+        ),
       ],
     );
   }
@@ -1931,6 +1951,50 @@ class _VideoAppState extends State<VideoApp> with WidgetsBindingObserver {
     );
   }
 
+  // Button that sets screen to Full Screen or not
+  Widget _buildFullScreenButton(Color buttonColor, Color hoverColor) {
+    return AnimatedSwitcher(
+      duration: const Duration(milliseconds: 250),
+      transitionBuilder: (child, animation) => ScaleTransition(
+        scale: animation,
+        child: FadeTransition(opacity: animation, child: child),
+      ),
+      child: MouseRegion(
+        onEnter: (_) => setState(() => _isFullScreenButtonHovered = true),
+        onExit: (_) => setState(() => _isFullScreenButtonHovered = false),
+        child: FloatingActionButton.extended(
+          key: const ValueKey('full-screen-button'),
+          focusNode: _fullScreenButtonFocusNode,
+          backgroundColor: buttonColor,
+          focusColor: hoverColor,
+          hoverColor: hoverColor,
+          shape: RoundedRectangleBorder(
+            side: BorderSide(
+              width: 3,
+              color:
+                  _isFullScreenButtonHovered ||
+                      _fullScreenButtonFocusNode.hasFocus
+                  ? Colors.white
+                  : Color.fromARGB(100, 100, 100, 100),
+            ),
+            borderRadius: BorderRadiusGeometry.circular(10),
+          ),
+          foregroundColor: Colors.white,
+          elevation: 0,
+          onPressed: () {
+            setState(() {
+              _isFullScreen = !_isFullScreen;
+            });
+
+            FullScreen.setFullScreen(_isFullScreen);
+          },
+          // icon: const Icon(Icons.crop_free),
+          label: _isFullScreen ? const Icon(Icons.fullscreen_exit) : const Icon(Icons.fullscreen),
+        ),
+      ),
+    );
+  }
+
   // Restart Timers after app has been to background.
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
@@ -1948,8 +2012,10 @@ class _VideoAppState extends State<VideoApp> with WidgetsBindingObserver {
     _reloadTimer?.cancel();
     _nextPlaylistButtonFocusNode.removeListener(_handleButtonFocusChange);
     _settingsButtonFocusNode.removeListener(_handleButtonFocusChange);
+    _fullScreenButtonFocusNode.removeListener(_handleButtonFocusChange);
     _nextPlaylistButtonFocusNode.dispose();
     _settingsButtonFocusNode.dispose();
+    _fullScreenButtonFocusNode.dispose();
     unawaited(_connectivitySubscription?.cancel());
     _scheduleCheckTimer?.cancel();
     _payloadCheckTimer?.cancel();

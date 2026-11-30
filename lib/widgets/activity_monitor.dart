@@ -10,6 +10,7 @@ class ActivityMonitor extends StatefulWidget {
     required this.onVisibilityChanged,
     required this.nextPlaylistButtonFocusNode,
     required this.settingsButtonFocusNode,
+    required this.fullScreenButtonFocusNode,
     required this.isSettingsOpen,
   });
 
@@ -17,6 +18,7 @@ class ActivityMonitor extends StatefulWidget {
   final ValueChanged<bool> onVisibilityChanged;
   final FocusNode nextPlaylistButtonFocusNode;
   final FocusNode settingsButtonFocusNode;
+  final FocusNode fullScreenButtonFocusNode;
   final bool isSettingsOpen;
 
   @override
@@ -117,11 +119,18 @@ class _ActivityMonitorState extends State<ActivityMonitor> {
                 widget.settingsButtonFocusNode.requestFocus();
               }
             });
-          } else if (widget.settingsButtonFocusNode.hasFocus &&
-              event.logicalKey == LogicalKeyboardKey.arrowDown) {
-            widget.nextPlaylistButtonFocusNode.requestFocus();
+          } else if (widget.settingsButtonFocusNode.hasFocus) {
+            if (event.logicalKey == LogicalKeyboardKey.arrowDown) {
+              widget.nextPlaylistButtonFocusNode.requestFocus();
+            } else
+            if (event.logicalKey == LogicalKeyboardKey.arrowLeft) {
+              widget.fullScreenButtonFocusNode.requestFocus();
+            }
           } else if (widget.nextPlaylistButtonFocusNode.hasFocus &&
               event.logicalKey == LogicalKeyboardKey.arrowUp) {
+            widget.settingsButtonFocusNode.requestFocus();
+          } else if (widget.fullScreenButtonFocusNode.hasFocus &&
+              event.logicalKey == LogicalKeyboardKey.arrowRight) {
             widget.settingsButtonFocusNode.requestFocus();
           } else if (!widget.settingsButtonFocusNode.hasFocus &&
               !widget.nextPlaylistButtonFocusNode.hasFocus) {
