@@ -229,27 +229,20 @@ class _VideoAppState extends State<VideoApp> with WidgetsBindingObserver {
   }
 
   Future<void> setFullScreen(bool fullscreen) async {
-    if(defaultTargetPlatform == TargetPlatform.windows) {
-      await windowManager.setFullScreen(fullscreen);
-    } else {
-      FullScreen.setFullScreen(fullscreen);
-    }
+    FullScreen.setFullScreen(fullscreen);
 
     isFullScreen.value = fullscreen;
   }
 
   Future<void> toggleFullScreen() async {
-    final fullscreen = defaultTargetPlatform == TargetPlatform.windows
-      ? await windowManager.isFullScreen()
-      : FullScreen.isFullScreen;
+    // final fullscreen = defaultTargetPlatform == TargetPlatform.windows
+    //   ? await windowManager.isFullScreen()
+    //   : FullScreen.isFullScreen;
+    final fullscreen = FullScreen.isFullScreen;
     
     final opposite = !fullscreen;
 
-    if(defaultTargetPlatform == TargetPlatform.windows) {
-      await windowManager.setFullScreen(opposite);
-    } else {
-      FullScreen.setFullScreen(opposite);
-    }
+    FullScreen.setFullScreen(opposite);
 
     isFullScreen.value = opposite;
   }
