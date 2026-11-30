@@ -106,7 +106,6 @@ class _VideoAppState extends State<VideoApp> with WidgetsBindingObserver {
   bool _isNextPlaylistButtonHovered = false;
   bool _isSettingsButtonHovered = false;
   bool _isFullScreenButtonHovered = false;
-  bool _isFullScreen = true;
 
   // Indices
   int _currentLinkIndex = 0;
@@ -1982,14 +1981,10 @@ class _VideoAppState extends State<VideoApp> with WidgetsBindingObserver {
           foregroundColor: Colors.white,
           elevation: 0,
           onPressed: () {
-            setState(() {
-              _isFullScreen = !_isFullScreen;
-            });
-
-            FullScreen.setFullScreen(_isFullScreen);
+            FullScreen.setFullScreen(!FullScreen.isFullScreen);
           },
           // icon: const Icon(Icons.crop_free),
-          label: _isFullScreen ? const Icon(Icons.fullscreen_exit) : const Icon(Icons.fullscreen),
+          label: FullScreen.isFullScreen ? const Icon(Icons.fullscreen_exit) : const Icon(Icons.fullscreen),
         ),
       ),
     );
