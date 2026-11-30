@@ -52,7 +52,6 @@ class _FloatingSettingsBoxState extends State<FloatingSettingsBox> {
   bool _isConnecting = false;
   bool _startReadOnly = false;
   bool _disableCancel = false;
-  bool _showConfirmationBox = false;
   String? _connectionError;
 
   final _borderColor = Color.fromARGB(255, 57, 68, 92);
@@ -78,6 +77,10 @@ class _FloatingSettingsBoxState extends State<FloatingSettingsBox> {
     });
   }
 
+  // Disconnect system
+  // // Set all textboxes text to nothing
+  // // Set startReadOnly to false so textboxes can be edited
+  // // Start next frame unfocus disconnect button and focus settings button
   Future<void> _disconnectSystem() async {
     await widget.onDisconnected();
 
@@ -96,6 +99,8 @@ class _FloatingSettingsBoxState extends State<FloatingSettingsBox> {
     });
   }
 
+  // Initialize text fields if there's ids saved
+  // // Set textfields to ids stored
   Future<void> initTextFields() async {
     String systemId = '';
     String mccId1 = '';
@@ -126,6 +131,7 @@ class _FloatingSettingsBoxState extends State<FloatingSettingsBox> {
     }
   }
 
+  // Custom Widget to create a text input.
   Widget _buildTextInput({
     required String text,
     required String hintText,
@@ -235,6 +241,7 @@ class _FloatingSettingsBoxState extends State<FloatingSettingsBox> {
 
   }
 
+  // Begin editing a textfield by requesting focus to the textfield
   void _beginEditing(FocusNode focusNode) {
     if (_startReadOnly || _isEditing || _isConnecting) return;
 
@@ -247,6 +254,7 @@ class _FloatingSettingsBoxState extends State<FloatingSettingsBox> {
     });
   }
 
+  // On finished editing request focus to overlaying focusnode
   void _finishEditing(FocusNode focusNode) {
     if (!_isEditing) return;
 
@@ -256,6 +264,7 @@ class _FloatingSettingsBoxState extends State<FloatingSettingsBox> {
     focusNode.requestFocus();
   }
 
+  // Button Style for elevated buttons to make it easier to edit
   ButtonStyle _elevatedButtonStyle({
     required Color textColor,
     required Color disabledColor,
@@ -283,6 +292,7 @@ class _FloatingSettingsBoxState extends State<FloatingSettingsBox> {
     );
   }
 
+  // Confirmation log to ask if user is sure to disconnect.
   Future<void> _buildConfirmationDialog() async {
     return showDialog<void>(
       context: context,
@@ -355,6 +365,7 @@ class _FloatingSettingsBoxState extends State<FloatingSettingsBox> {
                     event.logicalKey == LogicalKeyboardKey.escape ||
                     event.logicalKey == LogicalKeyboardKey.goBack ||
                     event.logicalKey == LogicalKeyboardKey.browserBack;
+                // Stop editing if any isBackKey is pressed
                 if (isBackKey && event is KeyDownEvent) {
                   if (_isEditing) {
                     _finishEditing(
@@ -378,6 +389,7 @@ class _FloatingSettingsBoxState extends State<FloatingSettingsBox> {
                   return KeyEventResult.ignored;
                 }
 
+                // Set focusnodes in a list to be used
                 List<FocusNode> focusNodes = [
                   _closeFocusNode,
                   _systemIdFocusNode,
@@ -393,9 +405,13 @@ class _FloatingSettingsBoxState extends State<FloatingSettingsBox> {
                     _cancelFocusNode,
                   ];
                 }
+                // Set current index to focusnode with focus
                 final currentIndex =
                     focusNodes.indexWhere((focusNode) => focusNode.hasFocus);
-                // Check if any of the nodes highlighted is in a row
+                
+                // Make key logic for focusnodes
+                //  Example: Submit button goes to next focusnode 
+                //    by either pressing up or right button
                 if (    currentIndex >= 0 &&
                    (    focusNodes[currentIndex] == _submitFocusNode ||
                         focusNodes[currentIndex] == _cancelFocusNode ||
@@ -472,6 +488,8 @@ class _FloatingSettingsBoxState extends State<FloatingSettingsBox> {
                   return KeyEventResult.handled;
                 }
 
+                // If not editing go to the next focusnode.
+                //  Pressing either select, enter or numpad enter starts editing the textfield
                 if (!_isEditing &&
                    (event.logicalKey == LogicalKeyboardKey.select ||
                     event.logicalKey == LogicalKeyboardKey.enter  ||
@@ -516,6 +534,7 @@ class _FloatingSettingsBoxState extends State<FloatingSettingsBox> {
                           'Connect screen',
                           style: TextStyle(fontSize: 25.0, fontWeight: FontWeight(600), color: _textColor),
                         ),
+                        // X button top right
                         ElevatedButton(
                           key: ValueKey('close-button'),
                           focusNode: _closeFocusNode,
@@ -530,6 +549,7 @@ class _FloatingSettingsBoxState extends State<FloatingSettingsBox> {
                         )
                       ],
                     ),
+                    // Show error if there is a connection error
                     if (_connectionError != null)
                       Container(
                         margin: const EdgeInsets.symmetric(vertical: 12),
@@ -553,8 +573,9 @@ class _FloatingSettingsBoxState extends State<FloatingSettingsBox> {
                           ],
                         ),
                       ),
+                    // System ID input
                     _buildTextInput(
-                      text: 'Systeem ID',
+                      text: 'System ID',
                       hintText: '123123123123',
                       type: TextInputTypeCustom.code,
                       controller: _systemIdController,
@@ -564,12 +585,13 @@ class _FloatingSettingsBoxState extends State<FloatingSettingsBox> {
                       minLength: 12,
                       maxLength: 12,
                     ),
+                    // MCC App Id
                     Row( //
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
                         Expanded(
                           child:  _buildTextInput(
-                            text: 'MCC Koppel Code',
+                            text: 'MCC App ID',
                             hintText: 'ABC',
                             type: TextInputTypeCustom.text,
                             controller: _mccId1Controller,
@@ -610,6 +632,8 @@ class _FloatingSettingsBoxState extends State<FloatingSettingsBox> {
                       padding: const EdgeInsets.symmetric(vertical: 16),
                       child: Row(
                         children: [
+                          // If not readonly show submit button
+                          //  else show disconnect button
                           !_startReadOnly ?
                           Expanded(
                             child: ElevatedButton(
@@ -748,6 +772,7 @@ class _FloatingSettingsBoxState extends State<FloatingSettingsBox> {
                             ),
                           ),
                           const SizedBox(width: 12),
+                          // Cancel button
                           Expanded(
                             child: ElevatedButton(
                               focusNode: _cancelFocusNode,
@@ -794,6 +819,7 @@ class _FloatingSettingsBoxState extends State<FloatingSettingsBox> {
   }
 }
 
+// Format input to be fully uppercase
 class _UpperCaseTextFormatter extends TextInputFormatter {
   @override
   TextEditingValue formatEditUpdate(

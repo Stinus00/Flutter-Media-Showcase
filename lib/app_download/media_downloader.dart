@@ -1,3 +1,5 @@
+// ignore_for_file: unnecessary_brace_in_string_interps
+
 import 'dart:convert';
 import 'dart:io';
 
@@ -31,6 +33,7 @@ class MediaDownloader {
   }
 
   // Load frame coordinates when offline
+  // // Get id, x1, x2, y1, y2 and tickerPositions from stored json
   Future<Map<String, FrameCoordinates>> loadSavedFrameCoordinates() async {
     final directory = await downloadDirectory;
     final file = File('${directory.path}/json/frame_coordinates.json');
@@ -162,6 +165,7 @@ class MediaDownloader {
           debugPrint("(${media.type}) Downloaded: ${media.link} to ${path}");
           debugPrint("-------------------------------------------");
           break;
+        // Download EVERYTHING from frame, store x1, x2, y1, y2 and frameTickerPositions in seperate JSON
         case 'frame':
           path = await _downloadFrame(link: media.link, name: media.id!);
           if (path == '') break;
@@ -187,6 +191,7 @@ class MediaDownloader {
           debugPrint("(${media.type}) Downloaded: ${media.link} to ${path}");
           debugPrint("-------------------------------------------");
           break;
+        // Only download tickers which are custom made.
         case 'ticker':
           itemReady = true;
           if(media.creationType == 'custom' && media.tickerType == 2) {

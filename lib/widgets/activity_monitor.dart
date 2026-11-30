@@ -37,6 +37,10 @@ class _ActivityMonitorState extends State<ActivityMonitor> {
     widget.onVisibilityChanged(visible);
   }
 
+  // Update activity
+  // // If settings is open stop timer
+  // //   else start timer
+  // // Set buttons as visible
   void _updateActivity() {
     if(widget.isSettingsOpen) {
       _stopIdleTimer();
@@ -46,6 +50,8 @@ class _ActivityMonitorState extends State<ActivityMonitor> {
     _setButtonsVisible(true);
   }
 
+  // Start idle timer (default 6 seconds)
+  // // After idle timer ended hide settings screen.
   void _startIdleTimer() {
     _showSettingsTimer?.cancel();
     _showSettingsTimer = Timer(const Duration(seconds: 6), () { // 6 seconds
@@ -54,6 +60,8 @@ class _ActivityMonitorState extends State<ActivityMonitor> {
     });
   }
 
+  // Start idle timer with faster time (default 3.5 seconds)
+  // // After idle timer ended hide settings screen.
   void _startFastTimer() {
     _showSettingsTimer?.cancel();
     _showSettingsTimer = Timer(const Duration(milliseconds: 3500), () { // 3.5 seconds
@@ -62,6 +70,7 @@ class _ActivityMonitorState extends State<ActivityMonitor> {
     });
   }
 
+  // Cancel idle timer
   void _stopIdleTimer() {
     _showSettingsTimer?.cancel();
   }

@@ -86,6 +86,7 @@ class _CustomTickerState extends State<CustomTicker>
     super.dispose();
   }
 
+  // Schedule the animation to start at start of next frame
   void _scheduleAnimation(double distance) {
     final speed = widget.tickerSpeed.abs();
     final direction = widget.leftToRight == (widget.tickerSpeed >= 0);

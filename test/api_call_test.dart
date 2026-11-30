@@ -1143,8 +1143,6 @@ void main() {
       ];
       final mappedList = list.map((media) => media.id);
 
-      print(mappedList);
-
       expect(list, hasLength(5));
       expect(mappedList, listIds);
     });

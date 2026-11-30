@@ -9,12 +9,14 @@ Future<File> _getSystemDataFile() async {
   return file;
 }
 
+// Read SystemData json file
 Future<String?> readSystemData() async {
   final file = await _getSystemDataFile();
   if (await file.length() == 0) return null;
   return file.readAsString();
 }
 
+// Write to SystemData json file
 Future<void> writeSystemData(String contents) async {
   final file = await _getSystemDataFile();
   await file.writeAsString(contents);

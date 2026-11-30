@@ -213,7 +213,7 @@ class ApiXmlHandler {
           case 1:
             final title = item.findElements('title').single.innerText.trim();
 
-            print('$count: Title: $title');
+            debugPrint('$count: Title: $title');
             tickerStrings.add(title);
             continue;
           case 2:
@@ -231,8 +231,8 @@ class ApiXmlHandler {
             RegExp expSpaces = RegExp(r'\ \ +');
             description = description.replaceAll(expSpaces, ' ');
 
-            print('$count: Title: $title');
-            print('$count: Description: $description');
+            debugPrint('$count: Title: $title');
+            debugPrint('$count: Description: $description');
 
             String tickerString = '$title - $description';
             tickerStrings.add(tickerString);
@@ -241,11 +241,11 @@ class ApiXmlHandler {
           default:
             final title = item.findElements('title').single.innerText.trim();
 
-            print('$count: Title: $title');
+            debugPrint('$count: Title: $title');
             tickerStrings.add(title);
         }
       }
-      print('-------------------------------------------');
+      debugPrint('-------------------------------------------');
       return tickerStrings;
     } on DioException catch (e) {
       print('HTTP STATUS: ${e.response?.statusCode}');

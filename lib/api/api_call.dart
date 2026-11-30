@@ -58,6 +58,9 @@ class ApiCall {
   final _playlistsMapFrames = {};
   final _playlistsMapTickers = {};
 
+  // Try and connect to API
+  // // Return 'true' if could connect
+  // // Return 'false' if couldn't connect
   Future<bool> tryConnect(String systemId) async {
     if(systemId.isEmpty) return false;
     String fullSystemId = '${systemId}_1';
@@ -79,12 +82,11 @@ class ApiCall {
     // }
   }
   
-  // Get data from URL
+  // Get media gotten from API
+  // // Build images and videos gotten from API response
   Future<List<MediaLink>> getMediaFromApi({
     void Function(int completed, int total)? onProgress,
   }) async {
-    // await _downloader.cleanupAppDirectory();
-
     try {
       final responseJson = _currentResponseJson;
       final data = responseJson == null
@@ -105,6 +107,8 @@ class ApiCall {
     }
   }
 
+  // Get FrameLinks gotten from API
+  // // Build frames gotten from API response
   Future<List<FrameLink>> getFrameLinksFromApi({
     void Function(int completed, int total)? onProgress,
   }) async {
@@ -126,6 +130,8 @@ class ApiCall {
     }
   }
 
+  // Get TickerLinks from API
+  // // Build tickers gotten from API response
   Future<(List<TickerLink>, List<TickerLink>)> getTickerLinksFromApi({
     void Function(int completed, int total)? onProgress,
   }) async {
@@ -169,7 +175,7 @@ class ApiCall {
     return (media: media, frames: frames, tickers: tickers);
   }
 
-  // Check if API responses are different
+  // Check if current API response is different compared to old API response
   Future<bool> hasPayloadChanged() async {
     try {
       final data = await _getJsonFromUrl();
@@ -238,6 +244,9 @@ class ApiCall {
     return _buildMediaFromResponse(responseJson, now: now ?? DateTime.now(), onProgress: onProgress);
   }
 
+  // Rebuild frames if needed
+  // // Depends if schedules which are already loaded need to be unloaded
+  // // Depends if schedules gathered from API get active at this time.
   Future<List<FrameLink>> rebuildFramesForCurrentSchedules({
     DateTime? now,
     void Function(int completed, int total)? onProgress,
@@ -249,6 +258,9 @@ class ApiCall {
     return _buildFramesFromResponse(responseJson, now: now ?? DateTime.now(), onProgress: onProgress);
   }
 
+  // Rebuild tickers if needed
+  // // Depends if schedules which are already loaded need to be unloaded
+  // // Depends if schedules gathered from API get active at this time.
   Future<(List<TickerLink>, List<TickerLink>)> rebuildTickersForCurrentSchedules({
     DateTime? now,
     void Function(int completed, int total)? onProgress,
@@ -606,6 +618,7 @@ class ApiCall {
     return _getActiveGroupSchedules(data, type, now: now);
   }
 
+  // Get groupschedules that are active at the current moment using Recurrence Rules
   List<dynamic> _getActiveGroupSchedules(
     Map<String, dynamic> data,
     String type, {
@@ -644,6 +657,7 @@ class ApiCall {
     return _getActiveSystemSchedules(data, type, now: now);
   }
 
+  // Get systemschedules that are active at the current moment using Recurrence Rules
   List<dynamic> _getActiveSystemSchedules(
     Map<String, dynamic> data,
     String type, {
@@ -664,6 +678,7 @@ class ApiCall {
     return _scheduleIds(groupSchedules, systemSchedules);
   }
 
+  // Get all schedule IDS Videos and Frames that are active at the current moment
   Set<String> _getActiveScheduleIds(
     Map<String, dynamic> data, {
     required DateTime now,
@@ -673,6 +688,7 @@ class ApiCall {
     return _scheduleIds(groupSchedules, systemSchedules);
   }
 
+  // Get all schedule IDS Frames that are active at the current moment
   Set<String> _getActiveScheduleFrameIds(
     Map<String, dynamic> data, {
     required DateTime now,
@@ -682,6 +698,7 @@ class ApiCall {
     return _scheduleIds(groupSchedules, systemSchedules);
   }
 
+  // Get all schedule IDS Tickers and Frames that are active at the current moment
   Set<String> _getActiveScheduleTickerIds(
     Map<String, dynamic> data, {
       required DateTime now,
@@ -1085,6 +1102,7 @@ class ApiCall {
     }
   }
 
+  // Delete EVERYTHING stored
   Future<void> fullyDeleteStoredMedia() async {
     if (kIsWeb) {
       await _mediaCacheDeletion.fullyDeleteMedia();

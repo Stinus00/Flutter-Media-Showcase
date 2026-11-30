@@ -1,3 +1,4 @@
+import 'package:flutter/widgets.dart';
 import 'package:flutter_video_test/cache_download/media_cacher_stub.dart'
     if (dart.library.js_interop) 'package:flutter_video_test/cache_download/media_cacher.dart';
 
@@ -17,15 +18,18 @@ class MediaCacheDeletion {
     await _deleteStoreEntries('frames', frameIds);
   }
 
+  // Compare stored data to given API Ids
+  // Deleted any stored ids that isn't in API Ids
   Future<void> _deleteStoreEntries(String store, Set<String> apiIds) async {
     final cachedIds = await _mediaCacher.getMediaKeysWeb(store);
     for (final id in cachedIds.difference(apiIds)) {
-      print('Deleting $id');
+      debugPrint('Deleting $id');
       await _mediaCacher.deleteMediaWeb(store, id);
       _mediaCacher.forgetBlobUrlWeb(store, id);
     }
   }
 
+  // Delete all media in DB
   Future<void> fullyDeleteMedia() async {
     await _fullyDeleteMediaInIndexedDB();
   }
