@@ -38,15 +38,17 @@ void main() async {
 class VideoApp extends StatefulWidget {
   const VideoApp({
     super.key,
+    this.apiCall,
   });
 
+  final ApiCall? apiCall;
   @override
   State<VideoApp> createState() => _VideoAppState();
 }
 
 class _VideoAppState extends State<VideoApp> with WidgetsBindingObserver {
   final MediaCacher _mediaCacher = MediaCacher();
-  final ApiCall _apiCall = ApiCall();
+  ApiCall get _apiCall => widget.apiCall ?? ApiCall();
   Window? window;
 
   // Scaffold messenger for Snackbars

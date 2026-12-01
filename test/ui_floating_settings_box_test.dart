@@ -1,13 +1,16 @@
 import 'dart:convert';
+import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:dio/dio.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:flutter_video_test/api/api_call.dart';
 import 'package:flutter_video_test/main.dart';
 import 'package:flutter_video_test/widgets/activity_monitor.dart';
 import 'package:flutter_video_test/widgets/floating_settings_box.dart';
+import 'package:http_mock_adapter/http_mock_adapter.dart';
 
 class _SystemIdMockAdapter implements HttpClientAdapter {
   static const _validRequestPath =
@@ -146,7 +149,7 @@ void main() {
       await tester.tap(settingsButton);
       await tester.pump();
 
-      final systemIdFinder = find.byKey(const ValueKey('Systeem ID'));
+      final systemIdFinder = find.byKey(const ValueKey('system-id'));
       expect(systemIdFinder, findsOne);
 
       final focusFinder = find.descendant(
@@ -161,7 +164,7 @@ void main() {
       expect(focusNode, isNotNull);
       expect(focusNode!.hasFocus, isTrue);
 
-      final koppelCodeFinder = find.byKey(const ValueKey('MCC Koppel Code'));
+      final koppelCodeFinder = find.byKey(const ValueKey('mcc-app-id-1'));
       expect(koppelCodeFinder, findsOne);
 
       final focusFinder2 = find.descendant(
@@ -187,13 +190,13 @@ void main() {
       await tester.pump();
 
       // Start focus check
-      final systemIdFinder = find.byKey(const ValueKey('Systeem ID'));
+      final systemIdFinder = find.byKey(const ValueKey('system-id'));
       expect(systemIdFinder, findsOne);
 
-      final koppelCode1Finder = find.byKey(const ValueKey('MCC Koppel Code'));
+      final koppelCode1Finder = find.byKey(const ValueKey('mcc-app-id-1'));
       expect(koppelCode1Finder, findsOne);
 
-      final koppelCode2Finder = find.byKey(const ValueKey(''));
+      final koppelCode2Finder = find.byKey(const ValueKey('mcc-app-id-2'));
       expect(koppelCode2Finder, findsOne);
 
       final systemIdField = tester.widget<TextFormField>(systemIdFinder);
@@ -247,5 +250,4 @@ void main() {
       expect(id, isTrue);
     });
   });
- 
 }

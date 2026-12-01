@@ -133,6 +133,7 @@ class _FloatingSettingsBoxState extends State<FloatingSettingsBox> {
 
   // Custom Widget to create a text input.
   Widget _buildTextInput({
+    required Key key,
     required String text,
     required String hintText,
     required TextInputTypeCustom type,
@@ -179,7 +180,7 @@ class _FloatingSettingsBoxState extends State<FloatingSettingsBox> {
         ),
         SizedBox(
           child: TextFormField(
-            key: ValueKey(text),
+            key: key,
             enabled: isEnabled,
             focusNode: focusNode,
             readOnly: _startReadOnly || !_isEditing,
@@ -575,6 +576,7 @@ class _FloatingSettingsBoxState extends State<FloatingSettingsBox> {
                       ),
                     // System ID input
                     _buildTextInput(
+                      key: ValueKey('system-id'),
                       text: 'System ID',
                       hintText: '123123123123',
                       type: TextInputTypeCustom.code,
@@ -591,6 +593,7 @@ class _FloatingSettingsBoxState extends State<FloatingSettingsBox> {
                       children: [
                         Expanded(
                           child:  _buildTextInput(
+                            key: ValueKey('mcc-app-id-1'),
                             text: 'MCC App ID',
                             hintText: 'ABC',
                             type: TextInputTypeCustom.text,
@@ -615,6 +618,7 @@ class _FloatingSettingsBoxState extends State<FloatingSettingsBox> {
                         ),
                         Expanded(
                           child: _buildTextInput(
+                            key: ValueKey('mcc-app-id-2'),
                             text: '',
                             hintText: '12345',
                             type: TextInputTypeCustom.code,
