@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:flutter_video_test/widgets/full_screen_monitor.dart';
 
 class ActivityMonitor extends StatefulWidget {
   const ActivityMonitor({
@@ -12,6 +13,7 @@ class ActivityMonitor extends StatefulWidget {
     required this.settingsButtonFocusNode,
     required this.fullScreenButtonFocusNode,
     required this.isSettingsOpen,
+    required this.closeFullScreen,
   });
 
   final Widget child;
@@ -20,6 +22,7 @@ class ActivityMonitor extends StatefulWidget {
   final FocusNode settingsButtonFocusNode;
   final FocusNode fullScreenButtonFocusNode;
   final bool isSettingsOpen;
+  final VoidCallback closeFullScreen;
 
   @override
   State<ActivityMonitor> createState() => _ActivityMonitorState();
@@ -75,6 +78,10 @@ class _ActivityMonitorState extends State<ActivityMonitor> {
   // Cancel idle timer
   void _stopIdleTimer() {
     _showSettingsTimer?.cancel();
+  }
+
+  void _exitFullScreen() {
+    widget.closeFullScreen();
   }
 
   @override
@@ -142,6 +149,16 @@ class _ActivityMonitorState extends State<ActivityMonitor> {
           } else {
             return KeyEventResult.ignored;
           }
+          return KeyEventResult.handled;
+        }
+
+        final isExitFullScreenKey = event.logicalKey == LogicalKeyboardKey.abort ||
+            event.logicalKey == LogicalKeyboardKey.escape ||
+            event.logicalKey == LogicalKeyboardKey.exit;
+
+        if (isExitFullScreenKey &&
+            (event is KeyDownEvent || event is KeyRepeatEvent)) {
+          _exitFullScreen();
           return KeyEventResult.handled;
         }
         return KeyEventResult.ignored;

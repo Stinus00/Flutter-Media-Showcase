@@ -12,11 +12,10 @@ import 'package:flutter_video_test/classes/frame_ticker_position.dart';
 import 'package:flutter_video_test/classes/system_data_login_file.dart';
 import 'package:flutter_video_test/widgets/activity_monitor.dart';
 import 'package:flutter_video_test/widgets/floating_settings_box.dart';
-import 'package:universal_html/html.dart' hide File, Window, Text;
+import 'package:flutter_video_test/widgets/full_screen_monitor.dart';
 import 'package:video_player/video_player.dart';
 import 'package:video_player_media_kit/video_player_media_kit.dart';
 import 'package:wakelock_plus/wakelock_plus.dart';
-import 'package:window_manager/window_manager.dart';
 
 import 'classes/media_link.dart';
 import 'classes/frame_link.dart';
@@ -49,7 +48,7 @@ class VideoApp extends StatefulWidget {
 class _VideoAppState extends State<VideoApp> with WidgetsBindingObserver {
   final MediaCacher _mediaCacher = MediaCacher();
   ApiCall get _apiCall => widget.apiCall ?? ApiCall();
-  Window? window;
+  FullScreenMonitor fullScreenMonitor = FullScreenMonitor();
 
   // Scaffold messenger for Snackbars
   final GlobalKey<ScaffoldMessengerState> _scaffoldMessengerKey =
@@ -109,7 +108,6 @@ class _VideoAppState extends State<VideoApp> with WidgetsBindingObserver {
   bool _isNextPlaylistButtonHovered = false;
   bool _isSettingsButtonHovered = false;
   bool _isFullScreenButtonHovered = false;
-  bool _canFullScreen = false;
 
   // Indices
   int _currentLinkIndex = 0;
@@ -160,23 +158,14 @@ class _VideoAppState extends State<VideoApp> with WidgetsBindingObserver {
   @override
   void initState() {
     // Check if can full screen
-    if (!kIsWeb && (defaultTargetPlatform == TargetPlatform.macOS ||
-        defaultTargetPlatform == TargetPlatform.windows ||
-        defaultTargetPlatform == TargetPlatform.linux)) {
-      window = WindowManager.instance.getCurrent()!;
-      _canFullScreen = true;
-    }
-
-    if(kIsWeb) {
-      _canFullScreen = true;
-    }
+    fullScreenMonitor.init();
 
     // Hide system UI (mostly for android, ios)
     SystemChrome.setEnabledSystemUIMode(SystemUiMode.immersiveSticky);
 
     // Enable fullscreen
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      if(!kIsWeb) _setFullScreen(true);
+      if(!kIsWeb) fullScreenMonitor.setFullScreen(true);
     });
 
     super.initState();
@@ -242,42 +231,6 @@ class _VideoAppState extends State<VideoApp> with WidgetsBindingObserver {
     setState(() {
       _hasNetworkConnection = hasConnection;
     });
-  }
-
-  void _setFullScreen(bool fullscreen) {
-    if(_canFullScreen) {
-      if(kIsWeb) {
-        if(fullscreen) document.documentElement!.requestFullscreen();
-        if(fullscreen == false) document.exitFullscreen();
-      } else if(window != null){
-        window?.isFullScreen = fullscreen;
-      }
-    }
-  }
-
-  bool _getIsFullScreen() {
-    if(kIsWeb) {
-      return document.fullscreenElement != null;
-    } else {
-      return window?.isFullScreen ?? false;
-    }
-  }
-
-  void _toggleFullScreen() {
-    if(_canFullScreen) {
-      if(kIsWeb) {
-        if(document.fullscreenElement != null) {
-          document.exitFullscreen();
-        } else {
-          document.documentElement!.requestFullscreen();
-        }
-      } else if(window != null) {
-        final fullscreen = window!.isFullScreen;
-        final opposite = !fullscreen;
-
-        window!.isFullScreen = opposite;
-      }
-    }
   }
 
   // Prepare media to be shown on screen 
@@ -1269,6 +1222,7 @@ class _VideoAppState extends State<VideoApp> with WidgetsBindingObserver {
               settingsButtonFocusNode: _settingsButtonFocusNode,
               fullScreenButtonFocusNode: _fullScreenButtonFocusNode,
               isSettingsOpen: _showSettings,
+              closeFullScreen: () => fullScreenMonitor.setFullScreen(false),
               onVisibilityChanged: (visible) {
                 if (_showButtons == visible) return;
                 setState(() {
@@ -1903,7 +1857,7 @@ class _VideoAppState extends State<VideoApp> with WidgetsBindingObserver {
           top: 16,
           child: _buildSettingsButton(buttonColor, buttonHoverColor),
         ),
-        if (_canFullScreen)
+        if (fullScreenMonitor.canFullScreen)
           Positioned(
             left: 16,
             top: 16,
@@ -2037,10 +1991,10 @@ class _VideoAppState extends State<VideoApp> with WidgetsBindingObserver {
           foregroundColor: Colors.white,
           elevation: 0,
           onPressed: () {
-            _toggleFullScreen();
+            fullScreenMonitor.toggleFullScreen();
           },
           // icon: const Icon(Icons.crop_free),
-          label: _getIsFullScreen() ? const Icon(Icons.fullscreen_exit) : const Icon(Icons.fullscreen),
+          label: fullScreenMonitor.getIsFullScreen() ? const Icon(Icons.fullscreen_exit) : const Icon(Icons.fullscreen),
         ),
       ),
     );
