@@ -7,12 +7,12 @@ import 'package:dio/dio.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
-import 'package:flutter_fullscreen/flutter_fullscreen.dart';
 import 'package:flutter_video_test/classes/errors.dart';
 import 'package:flutter_video_test/classes/frame_ticker_position.dart';
 import 'package:flutter_video_test/classes/system_data_login_file.dart';
 import 'package:flutter_video_test/widgets/activity_monitor.dart';
 import 'package:flutter_video_test/widgets/floating_settings_box.dart';
+import 'package:universal_html/html.dart' hide File;
 import 'package:video_player/video_player.dart';
 import 'package:video_player_media_kit/video_player_media_kit.dart';
 import 'package:wakelock_plus/wakelock_plus.dart';
@@ -31,7 +31,6 @@ import 'cache_download/media_cacher_stub.dart'
 
 void main() async {
   WidgetsFlutterBinding.ensureInitialized();
-  await FullScreen.ensureInitialized();
 
   runApp(const VideoApp());
 }
@@ -48,6 +47,7 @@ class VideoApp extends StatefulWidget {
 class _VideoAppState extends State<VideoApp> with WidgetsBindingObserver {
   final MediaCacher _mediaCacher = MediaCacher();
   final ApiCall _apiCall = ApiCall();
+  Window? window;
 
   // Scaffold messenger for Snackbars
   final GlobalKey<ScaffoldMessengerState> _scaffoldMessengerKey =
@@ -107,8 +107,7 @@ class _VideoAppState extends State<VideoApp> with WidgetsBindingObserver {
   bool _isNextPlaylistButtonHovered = false;
   bool _isSettingsButtonHovered = false;
   bool _isFullScreenButtonHovered = false;
-
-  final ValueNotifier<bool> isFullScreen = ValueNotifier(false);
+  bool _canFullScreen = false;
 
   // Indices
   int _currentLinkIndex = 0;
@@ -149,6 +148,7 @@ class _VideoAppState extends State<VideoApp> with WidgetsBindingObserver {
       _frameLinks.isEmpty ? null : _frameLinks[_currentLinkIndexFrame];
 
   // Initialize program
+  // // Check if can full screen
   // // Add listeners to focus node buttons
   // // Start wakelockplus so screen doesn't sleep while program is open
   // // If on web start timer to reload page every 12 hours
@@ -157,10 +157,22 @@ class _VideoAppState extends State<VideoApp> with WidgetsBindingObserver {
   // // Start initial prepare media
   @override
   void initState() {
+    // Check if can full screen
+    if (!kIsWeb && (defaultTargetPlatform == TargetPlatform.macOS ||
+        defaultTargetPlatform == TargetPlatform.windows ||
+        defaultTargetPlatform == TargetPlatform.linux)) {
+      window = WindowManager.instance.getCurrent()!;
+      _canFullScreen = true;
+    }
 
+    if(kIsWeb) {
+      _canFullScreen = true;
+    }
+
+    // Hide system UI (mostly for android, ios)
     SystemChrome.setEnabledSystemUIMode(SystemUiMode.immersiveSticky);
 
-    // enable fullscreen
+    // Enable fullscreen
     if(!kIsWeb) setFullScreen(true);
 
     super.initState();
@@ -228,23 +240,40 @@ class _VideoAppState extends State<VideoApp> with WidgetsBindingObserver {
     });
   }
 
-  Future<void> setFullScreen(bool fullscreen) async {
-    FullScreen.setFullScreen(fullscreen);
-
-    isFullScreen.value = fullscreen;
+  void setFullScreen(bool fullscreen) {
+    if(_canFullScreen && window != null) {
+      if(kIsWeb) {
+        if(fullscreen) document.documentElement!.requestFullscreen();
+        if(fullscreen == false) document.exitFullscreen();
+      } else {
+        window!.isFullScreen = fullscreen;
+      }
+    }
   }
 
-  Future<void> toggleFullScreen() async {
-    // final fullscreen = defaultTargetPlatform == TargetPlatform.windows
-    //   ? await windowManager.isFullScreen()
-    //   : FullScreen.isFullScreen;
-    final fullscreen = FullScreen.isFullScreen;
-    
-    final opposite = !fullscreen;
+  bool _getIsFullScreen() {
+    if(kIsWeb) {
+      return document.fullscreenElement != null;
+    } else {
+      return window?.isFullScreen ?? false;
+    }
+  }
 
-    FullScreen.setFullScreen(opposite);
+  void toggleFullScreen() {
+    if(_canFullScreen) {
+      if(kIsWeb) {
+        if(document.fullscreenElement != null) {
+          document.exitFullscreen();
+        } else {
+          document.documentElement!.requestFullscreen();
+        }
+      } else if(window != null) {
+        final fullscreen = window!.isFullScreen;
+        final opposite = !fullscreen;
 
-    isFullScreen.value = opposite;
+        window!.isFullScreen = opposite;
+      }
+    }
   }
 
   // Prepare media to be shown on screen 
@@ -1870,11 +1899,12 @@ class _VideoAppState extends State<VideoApp> with WidgetsBindingObserver {
           top: 16,
           child: _buildSettingsButton(buttonColor, buttonHoverColor),
         ),
-        Positioned(
-          left: 16,
-          top: 16,
-          child: _buildFullScreenButton(Colors.transparent, Color.fromARGB(100, 100, 100, 100)),
-        ),
+        if (_canFullScreen)
+          Positioned(
+            left: 16,
+            top: 16,
+            child: _buildFullScreenButton(Colors.transparent, Color.fromARGB(100, 100, 100, 100)),
+          ),
       ],
     );
   }
@@ -1974,46 +2004,41 @@ class _VideoAppState extends State<VideoApp> with WidgetsBindingObserver {
 
   // Button that sets screen to Full Screen or not
   Widget _buildFullScreenButton(Color buttonColor, Color hoverColor) {
-    return ValueListenableBuilder(
-      valueListenable: isFullScreen, 
-      builder: (context, fullscreen, child) {
-        return AnimatedSwitcher(
-          duration: const Duration(milliseconds: 250),
-          transitionBuilder: (child, animation) => ScaleTransition(
-            scale: animation,
-            child: FadeTransition(opacity: animation, child: child),
-          ),
-          child: MouseRegion(
-            onEnter: (_) => setState(() => _isFullScreenButtonHovered = true),
-            onExit: (_) => setState(() => _isFullScreenButtonHovered = false),
-            child: FloatingActionButton.extended(
-              key: const ValueKey('full-screen-button'),
-              focusNode: _fullScreenButtonFocusNode,
-              backgroundColor: buttonColor,
-              focusColor: hoverColor,
-              hoverColor: hoverColor,
-              shape: RoundedRectangleBorder(
-                side: BorderSide(
-                  width: 3,
-                  color:
-                      _isFullScreenButtonHovered ||
-                          _fullScreenButtonFocusNode.hasFocus
-                      ? Colors.white
-                      : Color.fromARGB(100, 100, 100, 100),
-                ),
-                borderRadius: BorderRadiusGeometry.circular(10),
-              ),
-              foregroundColor: Colors.white,
-              elevation: 0,
-              onPressed: () {
-                toggleFullScreen();
-              },
-              // icon: const Icon(Icons.crop_free),
-              label: fullscreen ? const Icon(Icons.fullscreen_exit) : const Icon(Icons.fullscreen),
+    return AnimatedSwitcher(
+      duration: const Duration(milliseconds: 250),
+      transitionBuilder: (child, animation) => ScaleTransition(
+        scale: animation,
+        child: FadeTransition(opacity: animation, child: child),
+      ),
+      child: MouseRegion(
+        onEnter: (_) => setState(() => _isFullScreenButtonHovered = true),
+        onExit: (_) => setState(() => _isFullScreenButtonHovered = false),
+        child: FloatingActionButton.extended(
+          key: const ValueKey('full-screen-button'),
+          focusNode: _fullScreenButtonFocusNode,
+          backgroundColor: buttonColor,
+          focusColor: hoverColor,
+          hoverColor: hoverColor,
+          shape: RoundedRectangleBorder(
+            side: BorderSide(
+              width: 3,
+              color:
+                  _isFullScreenButtonHovered ||
+                      _fullScreenButtonFocusNode.hasFocus
+                  ? Colors.white
+                  : Color.fromARGB(100, 100, 100, 100),
             ),
+            borderRadius: BorderRadiusGeometry.circular(10),
           ),
-        );
-      }
+          foregroundColor: Colors.white,
+          elevation: 0,
+          onPressed: () {
+            toggleFullScreen();
+          },
+          // icon: const Icon(Icons.crop_free),
+          label: _getIsFullScreen() ? const Icon(Icons.fullscreen_exit) : const Icon(Icons.fullscreen),
+        ),
+      ),
     );
   }
 

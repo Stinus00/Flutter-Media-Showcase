@@ -37,6 +37,9 @@ case $OS in
     ;;
   'Darwin') 
     OS='Mac'
+    #build ios
+    # flutter build ios
+
     #build macos
     flutter precache --macos
     flutter build macos
