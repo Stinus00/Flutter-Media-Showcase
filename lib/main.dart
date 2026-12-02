@@ -37,17 +37,15 @@ void main() async {
 class VideoApp extends StatefulWidget {
   const VideoApp({
     super.key,
-    this.apiCall,
   });
 
-  final ApiCall? apiCall;
   @override
   State<VideoApp> createState() => _VideoAppState();
 }
 
 class _VideoAppState extends State<VideoApp> with WidgetsBindingObserver {
   final MediaCacher _mediaCacher = MediaCacher();
-  ApiCall get _apiCall => widget.apiCall ?? ApiCall();
+  final ApiCall _apiCall = ApiCall();
   FullScreenMonitor fullScreenMonitor = FullScreenMonitor();
 
   // Scaffold messenger for Snackbars
@@ -405,6 +403,7 @@ class _VideoAppState extends State<VideoApp> with WidgetsBindingObserver {
         (tickerLinksOne, tickerLinksTwo) = updatedTickerLinks;
 
         if (!mounted) return;
+        if(listEquals(tickerLinksOne, _tickerLinksMain) && listEquals(tickerLinksTwo, _tickerLinksSecondary)) return;
         setState(() {
           _tickerLinksMain = tickerLinksOne;
           _tickerLinksSecondary = tickerLinksTwo;
