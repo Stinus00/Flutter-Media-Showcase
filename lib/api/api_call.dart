@@ -3,7 +3,6 @@ import 'dart:io';
 
 import 'package:flutter/foundation.dart';
 import 'package:dio/dio.dart';
-import 'package:flutter/services.dart';
 import 'package:flutter_video_test/classes/api_mcc_data.dart';
 import 'package:flutter_video_test/cache_download/media_cache_deletion.dart';
 import 'package:flutter_video_test/api/api_xml_handler.dart';
