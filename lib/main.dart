@@ -1723,6 +1723,7 @@ class _VideoAppState extends State<VideoApp> with WidgetsBindingObserver {
         child: Text(
           'Could not download media:\n$_preloadError',
           textAlign: TextAlign.center,
+          style: const TextStyle(color: Colors.white),
         ),
       );
     }

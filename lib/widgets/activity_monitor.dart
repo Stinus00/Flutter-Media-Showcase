@@ -110,12 +110,27 @@ class _ActivityMonitorState extends State<ActivityMonitor> {
       onKeyEvent: (node, event) {
         if (widget.isSettingsOpen) return KeyEventResult.ignored;
 
+        if (event.logicalKey == LogicalKeyboardKey.select) {
+          if (event is KeyDownEvent || event is KeyRepeatEvent) {
+            final wasHidden = !_buttonsVisible;
+            _updateActivity();
+
+            if (wasHidden) {
+            WidgetsBinding.instance.addPostFrameCallback((_) {
+              if (mounted) {
+                widget.settingsButtonFocusNode.requestFocus();
+              }
+            });
+          }
+          }
+          return KeyEventResult.ignored;
+        }
+
         final isArrowKey =
             event.logicalKey == LogicalKeyboardKey.arrowUp ||
             event.logicalKey == LogicalKeyboardKey.arrowDown ||
             event.logicalKey == LogicalKeyboardKey.arrowLeft ||
-            event.logicalKey == LogicalKeyboardKey.arrowRight ||
-            event.logicalKey == LogicalKeyboardKey.select;
+            event.logicalKey == LogicalKeyboardKey.arrowRight;
         if (isArrowKey &&
             (event is KeyDownEvent || event is KeyRepeatEvent)) {
           final wasHidden = !_buttonsVisible;
@@ -152,7 +167,8 @@ class _ActivityMonitorState extends State<ActivityMonitor> {
           return KeyEventResult.handled;
         }
 
-        final isExitFullScreenKey = event.logicalKey == LogicalKeyboardKey.abort ||
+        final isExitFullScreenKey = 
+            event.logicalKey == LogicalKeyboardKey.abort ||
             event.logicalKey == LogicalKeyboardKey.escape ||
             event.logicalKey == LogicalKeyboardKey.exit;
 
