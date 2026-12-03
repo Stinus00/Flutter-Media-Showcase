@@ -2,7 +2,6 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
-import 'package:flutter_video_test/widgets/full_screen_monitor.dart';
 
 class ActivityMonitor extends StatefulWidget {
   const ActivityMonitor({
