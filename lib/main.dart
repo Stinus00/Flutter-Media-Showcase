@@ -366,7 +366,8 @@ class _VideoAppState extends State<VideoApp> with WidgetsBindingObserver {
           _preloadError = null;
         });
 
-        await _getDownloadProgress();
+        await _checkForMediaChanges();
+        // await _getDownloadProgress();
 
         // unawaited(_checkForMediaChanges());
       } else {
@@ -736,8 +737,8 @@ class _VideoAppState extends State<VideoApp> with WidgetsBindingObserver {
   Future<void> _checkPendingMediaChanges() async {
     if (_checkSchedule) {
       _checkSchedule = false;
-      await _getDownloadProgress();
-      // await _checkForMediaChanges();
+      // await _getDownloadProgress();
+      await _checkForMediaChanges();
     }
     if (_checkPayload) {
       _checkPayload = false;
