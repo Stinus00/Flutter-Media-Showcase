@@ -1343,6 +1343,9 @@ class _VideoAppState extends State<VideoApp> with WidgetsBindingObserver {
                       },
                       // Try and connect to system to see if it exists.
                       tryConnect: (String systemId) async {
+                        if(_hasNetworkConnection == false) {
+                          throw StateError('No internet connection');
+                        }
                         return await _apiCall.tryConnect(systemId);
                       },
                     ),

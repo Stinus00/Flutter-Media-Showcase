@@ -567,7 +567,7 @@ class _FloatingSettingsBoxState extends State<FloatingSettingsBox> {
                             const SizedBox(width: 8),
                             Expanded(
                               child: Text(
-                                'Could not prepare media:\n$_connectionError',
+                                'Could not connect to server:\n$_connectionError',
                                 style: TextStyle(color: Colors.red.shade900),
                               ),
                             ),
