@@ -6,12 +6,13 @@ import 'package:connectivity_plus/connectivity_plus.dart';
 import 'package:dio/dio.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_video_test/classes/errors.dart';
 import 'package:flutter_video_test/classes/frame_ticker_position.dart';
 import 'package:flutter_video_test/classes/system_data_login_file.dart';
-import 'package:flutter_video_test/sources/media_sources.dart';
 import 'package:flutter_video_test/widgets/activity_monitor.dart';
 import 'package:flutter_video_test/widgets/floating_settings_box.dart';
+import 'package:flutter_video_test/widgets/full_screen_monitor.dart';
 import 'package:video_player/video_player.dart';
 import 'package:video_player_media_kit/video_player_media_kit.dart';
 import 'package:wakelock_plus/wakelock_plus.dart';
@@ -27,10 +28,16 @@ import 'cache_download/page_reloader_stub.dart'
 import 'cache_download/media_cacher_stub.dart'
     if (dart.library.js_interop) 'cache_download/media_cacher.dart';
 
-void main() => runApp(const VideoApp());
+void main() async {
+  WidgetsFlutterBinding.ensureInitialized();
+
+  runApp(const VideoApp());
+}
 
 class VideoApp extends StatefulWidget {
-  const VideoApp({super.key});
+  const VideoApp({
+    super.key,
+  });
 
   @override
   State<VideoApp> createState() => _VideoAppState();
@@ -39,11 +46,21 @@ class VideoApp extends StatefulWidget {
 class _VideoAppState extends State<VideoApp> with WidgetsBindingObserver {
   final MediaCacher _mediaCacher = MediaCacher();
   final ApiCall _apiCall = ApiCall();
+  FullScreenMonitor fullScreenMonitor = FullScreenMonitor();
+
+  // Scaffold messenger for Snackbars
+  final GlobalKey<ScaffoldMessengerState> _scaffoldMessengerKey =
+      GlobalKey<ScaffoldMessengerState>();
+
+  // Focus nodes for TV
   final FocusNode _nextPlaylistButtonFocusNode = FocusNode(
     debugLabel: 'Refresh playlist button',
   );
   final FocusNode _settingsButtonFocusNode = FocusNode(
     debugLabel: 'Settings button',
+  );
+  final FocusNode _fullScreenButtonFocusNode = FocusNode(
+    debugLabel: 'Full Screen button',
   );
 
   // Lists.
@@ -57,6 +74,9 @@ class _VideoAppState extends State<VideoApp> with WidgetsBindingObserver {
 
   GlobalKey _tickerKeyFor(int index) =>
       _tickerKeys.putIfAbsent(index, GlobalKey.new);
+
+  // Download progress
+  final ValueNotifier<String> _downloadProgress = ValueNotifier('Starting Download...');
 
   // Media Paths
   String? _imagePath;
@@ -74,7 +94,6 @@ class _VideoAppState extends State<VideoApp> with WidgetsBindingObserver {
   String? _imageError;
   String? _videoError;
   ApiException? _preloadError;
-  ApiException? _payloadError;
   ApiException? _criticalErrorHandlingScheduledFor;
   ApiException? _criticalErrorHandledFor;
 
@@ -86,6 +105,9 @@ class _VideoAppState extends State<VideoApp> with WidgetsBindingObserver {
   bool _showSettings = false;
   bool _isNextPlaylistButtonHovered = false;
   bool _isSettingsButtonHovered = false;
+  bool _isFullScreenButtonHovered = false;
+
+  // Indices
   int _currentLinkIndex = 0;
   int _currentLinkIndexFrame = 0;
   int? _videoErrorIndex;
@@ -117,22 +139,45 @@ class _VideoAppState extends State<VideoApp> with WidgetsBindingObserver {
   bool? _hasNetworkConnection;
   int _connectivityRevision = 0;
 
+  // Getters for media and frames
   MediaLink? get _currentMedia =>
       _mediaLinks.isEmpty ? null : _mediaLinks[_currentLinkIndex];
   FrameLink? get _currentMediaFrame =>
       _frameLinks.isEmpty ? null : _frameLinks[_currentLinkIndexFrame];
 
+  // Initialize program
+  // // Check if can full screen
+  // // Add listeners to focus node buttons
+  // // Start wakelockplus so screen doesn't sleep while program is open
+  // // If on web start timer to reload page every 12 hours
+  // // Initialize mediakit on linux
+  // // Start checks for internet
+  // // Start initial prepare media
   @override
   void initState() {
+    // Check if can full screen
+    fullScreenMonitor.init();
+
+    // Hide system UI (mostly for android, ios)
+    SystemChrome.setEnabledSystemUIMode(SystemUiMode.immersiveSticky);
+
+    // Enable fullscreen
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if(!kIsWeb) fullScreenMonitor.setFullScreen(true);
+    });
+
     super.initState();
     _nextPlaylistButtonFocusNode.addListener(_handleButtonFocusChange);
     _settingsButtonFocusNode.addListener(_handleButtonFocusChange);
+    _fullScreenButtonFocusNode.addListener(_handleButtonFocusChange);
     unawaited(WakelockPlus.enable());
     if (kIsWeb) {
       _reloadTimer = Timer(const Duration(hours: 12), reloadPage);
     }
 
-    VideoPlayerMediaKit.ensureInitialized(windows: true, linux: true);
+    VideoPlayerMediaKit.ensureInitialized(
+      linux: true
+    );
 
     _connectivitySubscription = Connectivity().onConnectivityChanged.listen(
       _updateConnectivity,
@@ -147,13 +192,15 @@ class _VideoAppState extends State<VideoApp> with WidgetsBindingObserver {
       },
     );
     unawaited(_checkConnectivity());
-    unawaited(_prepareMedia(startChangeChecks: true));
+    unawaited(_getInitialDownloadProgress(startChangeChecks: true));
+    // unawaited(_prepareMedia(startChangeChecks: true));
   }
 
   void _handleButtonFocusChange() {
     if (mounted) setState(() {});
   }
 
+  // Check if connected to the internet
   Future<void> _checkConnectivity() async {
     final revision = _connectivityRevision;
     try {
@@ -172,6 +219,7 @@ class _VideoAppState extends State<VideoApp> with WidgetsBindingObserver {
     }
   }
 
+  // Update when connected to internet.
   void _updateConnectivity(List<ConnectivityResult> connectivityResult) {
     _connectivityRevision++;
     final hasConnection = connectivityResult.any(
@@ -183,14 +231,9 @@ class _VideoAppState extends State<VideoApp> with WidgetsBindingObserver {
     });
   }
 
-  Future<bool> checkIsInternetConnection() async {
-    final connectivityResult = await Connectivity().checkConnectivity();
-    return connectivityResult.any(
-      (result) => result != ConnectivityResult.none,
-    );
-  }
-
-  // Download the media given and initialize the first media.
+  // Prepare media to be shown on screen 
+  // // Download the media given and initialize the first media.
+  // // Store UUID if there is none (!!! currently unused !!!)
   Future<void> _prepareMedia({
     bool startChangeChecks = false,
     void Function(String phase, int completed, int total)? onDownloadProgress,
@@ -206,12 +249,14 @@ class _VideoAppState extends State<VideoApp> with WidgetsBindingObserver {
     try {
       await SystemDataLoginFile().storeUuid();
 
+      // Get all media (images and videos) from the API
       if (_mediaLinks.isEmpty) {
         _mediaLinks = await _apiCall.getMediaFromApi(
           onProgress: (completed, total) =>
               onDownloadProgress?.call('media', completed, total),
         );
       }
+      // Get all frames from the API
       if (_frameLinks.isEmpty) {
         _frameLinks = await _apiCall.getFrameLinksFromApi(
           onProgress: (completed, total) =>
@@ -219,6 +264,7 @@ class _VideoAppState extends State<VideoApp> with WidgetsBindingObserver {
         );
       }
 
+      // Get all tickers from the API and divide them into 2 lists
       List<TickerLink> tickerLinksOne = [];
       List<TickerLink> tickerLinksTwo = [];
 
@@ -245,6 +291,13 @@ class _VideoAppState extends State<VideoApp> with WidgetsBindingObserver {
       if (startChangeChecks) {
         _startChangeChecks();
       }
+      // If error is an internet error and not on web:
+      // // Initialize saved API data
+      // // Initialize saved media
+      // // Initialize saved frames
+      // // Initialize custom tickers
+
+      // // Send 480 "No Connection" error to show if there's no saved media.
       if (!kIsWeb && error.type == DioExceptionType.connectionError) {
         final cached = await _apiCall.loadSavedApiMedia();
         if (cached.media.isNotEmpty) {
@@ -279,7 +332,7 @@ class _VideoAppState extends State<VideoApp> with WidgetsBindingObserver {
         );
       });
     } on ApiException catch (error) {
-      print('Error found: $error');
+      debugPrint('Error found: $error');
       if (mounted) {
         setState(() {
           _isPreparingMedia = false;
@@ -287,7 +340,7 @@ class _VideoAppState extends State<VideoApp> with WidgetsBindingObserver {
         });
       }
     } catch (error) {
-      print('Error found: $error');
+      debugPrint('Error found: $error');
       if (mounted) {
         setState(() {
           _isPreparingMedia = false;
@@ -306,29 +359,31 @@ class _VideoAppState extends State<VideoApp> with WidgetsBindingObserver {
     _payloadCheckTimer?.cancel();
     _tickerCheckTimer?.cancel();
 
-    _scheduleCheckTimer = Timer.periodic(const Duration(minutes: 1), (_) {
-      // 1 minute
+    _scheduleCheckTimer = Timer.periodic(const Duration(minutes: 1), (_) async { // 1 minute
       // Check if schedules have changed
       if (_mediaLinks.isEmpty) {
         setState(() {
           _preloadError = null;
         });
-        unawaited(_checkForMediaChanges());
+
+        await _getDownloadProgress();
+
+        // unawaited(_checkForMediaChanges());
       } else {
         setState(() {
           _checkSchedule = true;
         });
       }
     });
-    _payloadCheckTimer = Timer.periodic(const Duration(minutes: 15), (_) {
-      // 15 minutes
+    _payloadCheckTimer = Timer.periodic(const Duration(minutes: 15), (_) async { // 15 minutes
       // Check if API callback has changed
       if (_hasNetworkConnection == true) {
         if (_mediaLinks.isEmpty) {
           setState(() {
             _preloadError = null;
           });
-          unawaited(_checkForMediaChanges(checkPayload: true));
+
+          await _getDownloadProgress(checkPayload: true);
         } else {
           setState(() {
             _checkPayload = true;
@@ -336,8 +391,7 @@ class _VideoAppState extends State<VideoApp> with WidgetsBindingObserver {
         }
       }
     });
-    _tickerCheckTimer = Timer.periodic(const Duration(minutes: 10), (_) async {
-      // 10 minutes
+    _tickerCheckTimer = Timer.periodic(const Duration(minutes: 10), (_) async { // 10 minutes
       // Check if tickersources have changed
       if (_hasNetworkConnection == true) {
         final updatedTickerLinks = await _apiCall
@@ -349,6 +403,7 @@ class _VideoAppState extends State<VideoApp> with WidgetsBindingObserver {
         (tickerLinksOne, tickerLinksTwo) = updatedTickerLinks;
 
         if (!mounted) return;
+        if(listEquals(tickerLinksOne, _tickerLinksMain) && listEquals(tickerLinksTwo, _tickerLinksSecondary)) return;
         setState(() {
           _tickerLinksMain = tickerLinksOne;
           _tickerLinksSecondary = tickerLinksTwo;
@@ -358,6 +413,13 @@ class _VideoAppState extends State<VideoApp> with WidgetsBindingObserver {
     });
   }
 
+  // Disconnect program from current systemID
+  // // Delete all downloaded media
+  // // Cancel all timers
+  // // Empty all lists
+  // // Set indices back to 0
+  // // Set all frame coordinates to null
+  // // Set preload error to No System Found.
   Future<void> _onDisconnect() async {
     await _apiCall.fullyDeleteStoredMedia();
 
@@ -396,6 +458,11 @@ class _VideoAppState extends State<VideoApp> with WidgetsBindingObserver {
     _preloadError = ApiException(600, 'No System ID found');
   }
 
+  // Runs when a critical error happens
+  // // Cancel all timers
+  // // Empty all lists
+  // // Set indices back to 0
+  // // Set all frame coordinates to null
   Future<void> _onCriticalError() async {
     if (!mounted) return;
 
@@ -432,6 +499,8 @@ class _VideoAppState extends State<VideoApp> with WidgetsBindingObserver {
     });
   }
 
+  // Schedule critical error so program doesn't continue running when error happesn
+  // // Is called when gotten 404 or 403 from API
   void _scheduleCriticalErrorHandling(ApiException error) {
     if (identical(error, _criticalErrorHandlingScheduledFor) ||
         identical(error, _criticalErrorHandledFor)) {
@@ -450,9 +519,125 @@ class _VideoAppState extends State<VideoApp> with WidgetsBindingObserver {
     });
   }
 
+  // Get the download progress to display on screen.
+  // // Check for media changes based on checkPayload
+  // // If download started show snackbar 'Starting Download'
+  // // While download is happening show snackbar with progress 
+  // //   (i.e. Downloading media 5/7)
+  // // When download finished show green snackbar 'Completed!'
+  Future<void> _getDownloadProgress({
+    bool checkPayload = false,
+  }) async {
+    _downloadProgress.value = 'Starting Download...';
+
+    ScaffoldMessengerState? messenger;
+
+    await _checkForMediaChanges(
+      checkPayload: checkPayload,
+      onDownloadStarted: () {
+        messenger = _scaffoldMessengerKey.currentState;
+        if (messenger == null) {
+          throw StateError('ScaffoldMessenger is not available');
+        }
+        messenger!.showSnackBar(
+          SnackBar(
+            content: ValueListenableBuilder<String>(
+              valueListenable: _downloadProgress,
+              builder: (context, progress, _) => Text(progress),
+            ),
+            duration: const Duration(days: 1),
+          ),
+        );
+      },
+      onDownloadProgress: (phase, completed, total) {
+        if (mounted) {
+          _downloadProgress.value =
+              'Downloading $phase: $completed/$total';
+        }
+      }
+    );
+
+    final activeMessenger = messenger;
+    if (mounted && activeMessenger != null) {
+      activeMessenger.hideCurrentSnackBar();
+      await activeMessenger
+        .showSnackBar(
+          const SnackBar(
+            content: Text('Completed!'),
+            backgroundColor: Colors.green,
+            
+            duration: Duration(seconds: 3),
+          ),
+        )
+        .closed;
+    }
+  }
+
+  // Show initial download progress on screen
+  // // Check for media changes based on checkPayload
+  // // If download started show snackbar 'Starting Download'
+  // // While download is happening show snackbar with progress 
+  // //   (i.e. Downloading media 5/7)
+  // // When download finished show green snackbar 'Completed!'
+  Future<void> _getInitialDownloadProgress({
+    bool startChangeChecks = false,
+  }) async {
+    await WidgetsBinding.instance.endOfFrame;
+    if (!mounted) return;
+
+    _downloadProgress.value = 'Starting Download...';
+
+    final messenger = _scaffoldMessengerKey.currentState;
+    if (messenger == null) {
+      throw StateError('ScaffoldMessenger is not available');
+    }
+
+    messenger.showSnackBar(
+      SnackBar(
+        content: ValueListenableBuilder<String>(
+          valueListenable: _downloadProgress,
+          builder: (context, progress, _) => Text(progress),
+        ),
+        duration: const Duration(days: 1),
+      ),
+    );
+
+    await _prepareMedia(
+      startChangeChecks: startChangeChecks,
+      onDownloadProgress: (
+        phase,
+        completed,
+        total,
+      ) {
+        // if (mounted) {
+          _downloadProgress.value =
+              'Downloading $phase: $completed/$total';
+        // }
+      }
+    );
+
+    if(mounted) {
+      messenger.hideCurrentSnackBar();
+    }
+    await messenger
+      .showSnackBar(
+        const SnackBar(
+          content: Text('Completed!'),
+          backgroundColor: Colors.green,
+          
+          duration: Duration(seconds: 3),
+        ),
+      )
+      .closed;
+  }
+
   // Check if there's any changes in api or schedules
-  // Clear everything if there are changes.
-  Future<void> _checkForMediaChanges({bool checkPayload = false}) async {
+  // Rebuild everything if there are changes.
+  Future<void> _checkForMediaChanges({
+    bool checkPayload = false,
+    void Function()? onDownloadStarted,
+    void Function(String phase, int completed, int total)? onDownloadProgress,
+  }) async {
     if (_isPreparingMedia) return;
     if (_isCheckingForChanges) {
       _payloadCheckQueued = _payloadCheckQueued || checkPayload;
@@ -472,13 +657,18 @@ class _VideoAppState extends State<VideoApp> with WidgetsBindingObserver {
         return;
       }
 
+      onDownloadStarted?.call();
+
       // Rebuild all media
-      final updatedMediaLinks = await _apiCall
-          .rebuildMediaForCurrentSchedules();
-      final updatedFrameLinks = await _apiCall
-          .rebuildFramesForCurrentSchedules();
-      final updatedTickerLinks = await _apiCall
-          .rebuildTickersForCurrentSchedules();
+    final updatedMediaLinks = await _apiCall
+        .rebuildMediaForCurrentSchedules(onProgress: (completed, total) =>
+            onDownloadProgress?.call('media', completed, total),);
+    final updatedFrameLinks = await _apiCall
+        .rebuildFramesForCurrentSchedules(onProgress: (completed, total) =>
+            onDownloadProgress?.call('frames', completed, total),);
+    final updatedTickerLinks = await _apiCall
+        .rebuildTickersForCurrentSchedules(onProgress: (completed, total) =>
+            onDownloadProgress?.call('tickers', completed, total),);
 
       // Clear everything for future use
       _isChangingVideo = true;
@@ -533,8 +723,26 @@ class _VideoAppState extends State<VideoApp> with WidgetsBindingObserver {
       _isCheckingForChanges = false;
       if (_payloadCheckQueued && mounted) {
         _payloadCheckQueued = false;
-        unawaited(_checkForMediaChanges(checkPayload: true));
+        await _checkForMediaChanges(
+          checkPayload: true,
+          onDownloadStarted: onDownloadStarted,
+          onDownloadProgress: onDownloadProgress,
+        );
       }
+    }
+  }
+
+  // Check for pending media changes after every video/image
+  Future<void> _checkPendingMediaChanges() async {
+    if (_checkSchedule) {
+      _checkSchedule = false;
+      await _getDownloadProgress();
+      // await _checkForMediaChanges();
+    }
+    if (_checkPayload) {
+      _checkPayload = false;
+      await _getDownloadProgress(checkPayload: true);
+      // await _checkForMediaChanges(checkPayload: true);
     }
   }
 
@@ -619,6 +827,9 @@ class _VideoAppState extends State<VideoApp> with WidgetsBindingObserver {
     }
   }
 
+  // Show frame
+  // Update frame coordinates
+  // Start frame timer 
   Future<void> _initializeFrame() async {
     final mediaFrame = _currentMediaFrame;
     _frameErrorPending = null;
@@ -637,6 +848,9 @@ class _VideoAppState extends State<VideoApp> with WidgetsBindingObserver {
     return;
   }
 
+  // Update x1, y1, x2 and y2
+  // Update creationType
+  // Update frameTickerPositions
   void _updateFrameCoordinates(FrameLink? frame) {
     x1 = frame?.x1;
     y1 = frame?.y1;
@@ -646,6 +860,7 @@ class _VideoAppState extends State<VideoApp> with WidgetsBindingObserver {
     frameTickerPositions = frame?.frameTickerPositions ?? [];
   }
 
+  // Rebuild tickerMain and tickerSecondary
   void _updateTickers() {
     tickerMain = [];
     for (final ticker in _tickerLinksMain) {
@@ -671,7 +886,7 @@ class _VideoAppState extends State<VideoApp> with WidgetsBindingObserver {
   }
 
   // Start timer for image
-  // Cancel any existing timer
+  // Cancel any existing image timer
   void _startImageTimer(MediaLink media) {
     _imageTimer?.cancel();
     _imageTimer = Timer(
@@ -680,6 +895,8 @@ class _VideoAppState extends State<VideoApp> with WidgetsBindingObserver {
     );
   }
 
+  // Start timer for frame
+  // Cancel any existing frame timer
   void _startFrameTimer(FrameLink mediaFrame) {
     _frameTimer?.cancel();
     _frameTimer = Timer(
@@ -688,6 +905,7 @@ class _VideoAppState extends State<VideoApp> with WidgetsBindingObserver {
     );
   }
 
+  // Skip media if something goes wrong
   void _skipMedia() {
     if (_isSkippingMedia || (_videoError == null && _imageError == null)) {
       return;
@@ -697,6 +915,10 @@ class _VideoAppState extends State<VideoApp> with WidgetsBindingObserver {
     scheduleMicrotask(() => unawaited(_skipFailedMedia()));
   }
 
+  // Stop program if medialinks is empty and skipped failed media.
+  // Get failed media index and print the error code
+  // Remove failed media from list so it can't be called again
+  // Play next media
   Future<void> _skipFailedMedia() async {
     try {
       if (mounted && _mediaLinks.isEmpty) {
@@ -763,8 +985,24 @@ class _VideoAppState extends State<VideoApp> with WidgetsBindingObserver {
     }
   }
 
+  // Schedule skipFrame
+  void _handleFrameError(FrameLink frame, Object error) {
+    if (!identical(_currentMediaFrame, frame) ||
+        identical(_frameErrorPending, frame)) {
+      return;
+    }
+
+    _frameErrorPending = frame;
+    debugPrint('Skipping frame ${frame.link} after load error: $error');
+    scheduleMicrotask(() {
+      if (mounted && identical(_currentMediaFrame, frame)) {
+        _skipFrame();
+      }
+    });
+  }
+
   // Skip current media because of error
-  // // Remove media from list
+  // // Remove failed frame from list
   void _skipFrame() {
     if (_frameLinks.isEmpty) return;
     _frameTimer?.cancel();
@@ -780,21 +1018,6 @@ class _VideoAppState extends State<VideoApp> with WidgetsBindingObserver {
     _currentLinkIndexFrame =
         (_currentLinkIndexFrame - 1 + _frameLinks.length) % _frameLinks.length;
     unawaited(_playNextFrame());
-  }
-
-  void _handleFrameError(FrameLink frame, Object error) {
-    if (!identical(_currentMediaFrame, frame) ||
-        identical(_frameErrorPending, frame)) {
-      return;
-    }
-
-    _frameErrorPending = frame;
-    debugPrint('Skipping frame ${frame.link} after load error: $error');
-    scheduleMicrotask(() {
-      if (mounted && identical(_currentMediaFrame, frame)) {
-        _skipFrame();
-      }
-    });
   }
 
   // Play next media.
@@ -948,17 +1171,10 @@ class _VideoAppState extends State<VideoApp> with WidgetsBindingObserver {
     }
   }
 
-  Future<void> _checkPendingMediaChanges() async {
-    if (_checkSchedule) {
-      _checkSchedule = false;
-      await _checkForMediaChanges();
-    }
-    if (_checkPayload) {
-      _checkPayload = false;
-      await _checkForMediaChanges(checkPayload: true);
-    }
-  }
-
+  // Play next frame.
+  // // Cancel current frame timer
+  // // Set frame index to next frame index
+  // // Initialize frame
   Future<void> _playNextFrame() async {
     if (_frameLinks.isEmpty) return;
 
@@ -980,11 +1196,12 @@ class _VideoAppState extends State<VideoApp> with WidgetsBindingObserver {
     }
   }
 
-  // Widget to display the appf
+  // Widget to display the app
   @override
   Widget build(BuildContext context) {
     return MaterialApp(
-      title: 'Video Demo',
+      scaffoldMessengerKey: _scaffoldMessengerKey,
+      title: 'BCM Media Player Demo',
       theme: ThemeData(scaffoldBackgroundColor: Colors.black),
       home: Scaffold(
         body: LayoutBuilder(
@@ -996,10 +1213,15 @@ class _VideoAppState extends State<VideoApp> with WidgetsBindingObserver {
               constraints.maxHeight / canvasHeight,
             );
 
+            // Activity Monitor:
+            // // Checks if any activity occured
+            // // (Mouse movement; tap; up, down, left, right)
             return ActivityMonitor(
               nextPlaylistButtonFocusNode: _nextPlaylistButtonFocusNode,
               settingsButtonFocusNode: _settingsButtonFocusNode,
+              fullScreenButtonFocusNode: _fullScreenButtonFocusNode,
               isSettingsOpen: _showSettings,
+              closeFullScreen: () => fullScreenMonitor.setFullScreen(false),
               onVisibilityChanged: (visible) {
                 if (_showButtons == visible) return;
                 setState(() {
@@ -1029,9 +1251,16 @@ class _VideoAppState extends State<VideoApp> with WidgetsBindingObserver {
                                 child: _buildMedia((y2! - y1!) * scale),
                               ),
                             ),
+                            // If it's a 'BCM' frame (from templates)
+                            //  build another frame on top for rounded corners
                             if (creationType == 'bcm') _buildMediaFrame(),
+                            // Check if there's any ticker positions in frame
+                            // // If there are 2: place 2 on those positions
+                            // // If there is 1: place 1 in frame position and 2 ontop of media
+                            // // If there are none: place both in media
                             if (frameTickerPositions.isNotEmpty)
                               for (var fPos in frameTickerPositions)
+                              // Main position (usually bottom)
                                 if (fPos.index == 1)
                                   Positioned(
                                     key: ValueKey(fPos.index),
@@ -1050,6 +1279,7 @@ class _VideoAppState extends State<VideoApp> with WidgetsBindingObserver {
                                       ),
                                     ),
                                   )
+                              // Secondary position (usually top)
                                 else
                                   Positioned(
                                     key: ValueKey(fPos.index),
@@ -1072,8 +1302,12 @@ class _VideoAppState extends State<VideoApp> with WidgetsBindingObserver {
                         ),
                       ),
                     )
+                  // Build media normally if there's no tickers
                   else
                     Center(child: _buildMedia(canvasHeight * scale)),
+
+                  // Show Buttons layout when _shoButtons is true
+                  //  (set to true by ActivityMonitor)
                   AnimatedSwitcher(
                     duration: const Duration(milliseconds: 200),
                     transitionBuilder: (child, animation) {
@@ -1081,8 +1315,13 @@ class _VideoAppState extends State<VideoApp> with WidgetsBindingObserver {
                     },
                     child: _showButtons ? _buildButtonShowcase() : null,
                   ),
+
+                  // Show Settings screen when _showSettings is true
+                  //  (set to true by clickon on Settings button)
                   if (_showSettings)
                     FloatingSettingsBox(
+                      // When connected: 
+                      //  prepare media to create list of items and show them
                       onConnected: (onProgress) async {
                         await _prepareMedia(
                           startChangeChecks: true,
@@ -1093,16 +1332,25 @@ class _VideoAppState extends State<VideoApp> with WidgetsBindingObserver {
                           throw error;
                         }
                       },
+                      // When disconnected:
+                      //  delete all media saved and in lists, stop all timers.
                       onDisconnected: () => _onDisconnect(),
+                      // Close this box
                       onCloseSettings: () {
                         setState(() {
                           _showSettings = false;
                         });
                       },
+                      // Try and connect to system to see if it exists.
                       tryConnect: (String systemId) async {
+                        if(_hasNetworkConnection == false) {
+                          throw StateError('No internet connection');
+                        }
                         return await _apiCall.tryConnect(systemId);
                       },
                     ),
+                  
+                  // Show no internet connection (Later place this in buttonshowcase)
                   if (_hasNetworkConnection == false)
                     Align(
                       alignment: Alignment.topLeft,
@@ -1141,11 +1389,8 @@ class _VideoAppState extends State<VideoApp> with WidgetsBindingObserver {
     );
   }
 
-  // Widget to show the media
-  // // Image loading using Image.network on web
-  // //  and Image.file on app
-  // // Video loading using Videoplayer and controller
-  // // Loading screen while media gets downloaded
+  // Build the actual media
+  // Build the tickers on top of media
   Widget _buildMedia(double mediaHeight) {
     return Stack(
       alignment: Alignment.bottomCenter,
@@ -1193,10 +1438,18 @@ class _VideoAppState extends State<VideoApp> with WidgetsBindingObserver {
     );
   }
 
+  // Widget to show the media
+  // // Image loading using Image.network on web
+  // //  and Image.file on app
+  // // Video loading using Videoplayer and controller
+  // // Loading screen while media gets downloaded
   Widget _buildMediaContent(double mediaHeight) {
+    ScreenError? screenError;
+
     if (_isPreparingMedia) {
       return const CircularProgressIndicator();
     }
+
     // Show any error if there is one
     if (_preloadError != null) {
       final media = _currentMedia;
@@ -1212,8 +1465,6 @@ class _VideoAppState extends State<VideoApp> with WidgetsBindingObserver {
           width: double.infinity,
         );
       }
-
-      ScreenError? screenError;
 
       switch (_preloadError!.statusCode) {
         case 403:
@@ -1233,7 +1484,7 @@ class _VideoAppState extends State<VideoApp> with WidgetsBindingObserver {
           );
           break;
         case 408:
-          if (mediaLinks.isEmpty) {
+          if (_mediaLinks.isEmpty) {
             screenError = ScreenError(
               408, 
               'Unable to retrieve content from the BCM Media Control Center (MCC)', 
@@ -1242,7 +1493,7 @@ class _VideoAppState extends State<VideoApp> with WidgetsBindingObserver {
           }
           break;
         case 480:
-          if (mediaLinks.isEmpty) {
+          if (_mediaLinks.isEmpty) {
             screenError = ScreenError(
               480, 
               'Unable to refresh.\nPlease check internet connection', 
@@ -1251,7 +1502,7 @@ class _VideoAppState extends State<VideoApp> with WidgetsBindingObserver {
           }
           break;
         case 500:
-          if (mediaLinks.isEmpty) {
+          if (_mediaLinks.isEmpty) {
             screenError = ScreenError(
               500, 
               'Unable to retrieve content from the BCM Media Control Center (MCC)', 
@@ -1275,64 +1526,7 @@ class _VideoAppState extends State<VideoApp> with WidgetsBindingObserver {
       }
     
       if (screenError != null) {
-        return Container(
-          width: 500,
-          height: mediaHeight,
-          decoration: BoxDecoration(border: Border.all()),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              Expanded(
-                child: Column(
-                  mainAxisAlignment: MainAxisAlignment.center,
-                  children: [
-                    const Text(// Logo (REPLACE)
-                      'BCM Logo',
-                      style: TextStyle(
-                        color: Color.fromARGB(255, 255, 98, 0),
-                        fontWeight: FontWeight(1000),
-                        fontSize: 50,
-                      ),
-                      textAlign: TextAlign.center,
-                    ),
-                    Text( // Error message
-                      // Message
-                      '${screenError.message}',
-                      style: TextStyle(
-                        color: Color.fromARGB(255, 255, 98, 0),
-                        fontWeight: FontWeight(1000),
-                        fontSize: 30,
-                      ),
-                      textAlign: TextAlign.center,
-                    ),
-                    Text(''),
-                    Text( // Instructions message
-                      // Message
-                      '${screenError.instructions}',
-                      style: TextStyle(
-                        color: Color.fromARGB(255, 255, 133, 57),
-                        fontWeight: FontWeight(1000),
-                        fontSize: 20,
-                      ),
-                      textAlign: TextAlign.center,
-                    ),
-                  ],
-                ),
-              ),
-              if(screenError.statusCode != 0)
-                Align( // Status code
-                  alignment: Alignment.bottomLeft,
-                  child: Padding(
-                    padding: const EdgeInsets.all(12),
-                    child: Text(
-                      'Error ${screenError.statusCode}',
-                      style: const TextStyle(color: Colors.grey, fontSize: 20),
-                    ),
-                  ),
-                ),
-            ],
-          ),
-        );
+        return _buildScreenError(screenError, mediaHeight);
       }
     }
 
@@ -1351,6 +1545,7 @@ class _VideoAppState extends State<VideoApp> with WidgetsBindingObserver {
     // If there's an image error, skip media and display the error temporarily.
     if (_imageError != null) {
       _skipMedia();
+
       return Padding(
         padding: const EdgeInsets.all(24),
         child: Text(
@@ -1362,18 +1557,19 @@ class _VideoAppState extends State<VideoApp> with WidgetsBindingObserver {
 
     // Placeholder if no media available
     if (_mediaLinks.isEmpty) {
-      return Image.asset(
-        'assets/placeholder-green.png',
-        fit: BoxFit.contain,
-        height: double.infinity,
-        width: double.infinity,
+      screenError = ScreenError(
+        0, 
+        'No content available at current moment.', 
+        ''
       );
+
+      return _buildScreenError(screenError, mediaHeight);
     }
 
     final media = _currentMedia!;
 
     // Return Image on web
-    // Return Image File on web
+    // Return Image File when not on web
     if (media.type == 'image') {
       if (kIsWeb) {
         return _imagePath == null
@@ -1412,6 +1608,78 @@ class _VideoAppState extends State<VideoApp> with WidgetsBindingObserver {
         : const CircularProgressIndicator();
   }
 
+  // Widget to show errors
+  // // 403 & 404 : Stop playing media, show error
+  // // 500 & No internet error (480) : Continue playing media. If no content show error.
+  // // No connection (600) : Show error
+  // // No content to show (0) : Show error
+  Widget _buildScreenError(ScreenError screenError, double mediaHeight) {
+    return Container(
+      width: 500,
+      height: 500,
+      decoration: BoxDecoration(border: Border.all()),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Expanded(
+            child: Column(
+              mainAxisAlignment: MainAxisAlignment.center,
+              children: [
+                Image.asset(
+                  'assets/placeholder-logo.png',
+                  // width: 85,
+                ),
+                // const Text( // Logo (REPLACE)
+                //   'BCM Logo',
+                //   style: TextStyle(
+                //     color: Color.fromARGB(255, 255, 98, 0),
+                //     fontWeight: FontWeight(1000),
+                //     fontSize: 50,
+                //   ),
+                //   textAlign: TextAlign.center,
+                // ),
+                Text( // Error message
+                  // Message
+                  '${screenError.message}',
+                  style: TextStyle(
+                    color: Color.fromARGB(255, 255, 98, 0),
+                    fontWeight: FontWeight(1000),
+                    fontSize: 30,
+                  ),
+                  textAlign: TextAlign.center,
+                ),
+                Text(''),
+                Text( // Instructions message
+                  // Message
+                  '${screenError.instructions}',
+                  style: TextStyle(
+                    color: Color.fromARGB(255, 255, 133, 57),
+                    fontWeight: FontWeight(1000),
+                    fontSize: 20,
+                  ),
+                  textAlign: TextAlign.center,
+                ),
+              ],
+            ),
+          ),
+          if(screenError.statusCode != 0)
+            Align( // Status code
+              alignment: Alignment.bottomLeft,
+              child: Padding(
+                padding: const EdgeInsets.all(12),
+                child: Text(
+                  'Error ${screenError.statusCode}',
+                  style: const TextStyle(color: Colors.grey, fontSize: 20),
+                ),
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+
+  // Handle media image error if there is an error.
+  // Schedules task before other Async tasks
   void _handleMediaImageError(MediaLink media, Object error) {
     if (!identical(_currentMedia, media) || _imageError != null) return;
     scheduleMicrotask(() {
@@ -1424,13 +1692,17 @@ class _VideoAppState extends State<VideoApp> with WidgetsBindingObserver {
     });
   }
 
+  // Check for preload error
+  // // 403 or 404: Stop media immediately
+  // // 500, No Content or No Internet: If empty show error otherwise keep playing
+  // // Not connected to system: show error
   bool _checkForPreloadError() {
     switch (_preloadError?.statusCode) {
       case 403 || 404:
         _scheduleCriticalErrorHandling(_preloadError!);
         return true;
       case 408 || 480 || 500:
-        if (mediaLinks.isEmpty) {
+        if (_mediaLinks.isEmpty) {
           return true;
         }
         return false;
@@ -1442,6 +1714,8 @@ class _VideoAppState extends State<VideoApp> with WidgetsBindingObserver {
   }
 
   // Build frames
+  // // Image.network on web
+  // // Image.file when not on web
   Widget _buildMediaFrame() {
     if (_isPreparingMedia) {
       return const CircularProgressIndicator();
@@ -1452,6 +1726,7 @@ class _VideoAppState extends State<VideoApp> with WidgetsBindingObserver {
         child: Text(
           'Could not download media:\n$_preloadError',
           textAlign: TextAlign.center,
+          style: const TextStyle(color: Colors.white),
         ),
       );
     }
@@ -1493,6 +1768,7 @@ class _VideoAppState extends State<VideoApp> with WidgetsBindingObserver {
     double mediaHeight,
     List<String> tickerString, {
     Key? key,
+    // ignore: non_constant_identifier_names
     bool LtoR = false,
     bool inFrame = false,
     int fontSize = 0,
@@ -1515,12 +1791,14 @@ class _VideoAppState extends State<VideoApp> with WidgetsBindingObserver {
     final borderWidth = fontSizeInternal * 0.12;
     final tickerSpeed = 1 * fontSizeInternal;
 
+    // Custom ticker made for this program
+    // Can be fully changed
     return CustomTicker(
       key: key,
       tickerString,
       tickerSpeed: tickerSpeed,
       tickerFontSize: fontSizeInternal,
-      tickerSymbol: '•-|-•',
+      tickerSymbol: '•',
       leftToRight: LtoR,
       border: border,
       borderColor: borderColor,
@@ -1530,6 +1808,9 @@ class _VideoAppState extends State<VideoApp> with WidgetsBindingObserver {
   }
 
   // Build the screen to show all buttons
+  // // Shows container top and bottom with black gradient to mimmick video players
+  // // Builds Next Playlist button
+  // // Builds Settings button
   Widget _buildButtonShowcase() {
     Color gradientColor = Colors.black;
     Color buttonColor = Colors.deepOrange;
@@ -1542,9 +1823,11 @@ class _VideoAppState extends State<VideoApp> with WidgetsBindingObserver {
           decoration: BoxDecoration(
             gradient: LinearGradient(
               begin: Alignment.topCenter,
-              end: Alignment(0, 1),
+              end: Alignment.bottomCenter,
+              // end: Alignment(0, 1),
               colors: <Color>[
                 gradientColor,
+                Color.fromARGB(0, 0, 0, 0),
                 Color.fromARGB(0, 0, 0, 0),
                 Color.fromARGB(0, 0, 0, 0),
               ], // Gradient from https://learnui.design/tools/gradient-generator.html
@@ -1556,11 +1839,12 @@ class _VideoAppState extends State<VideoApp> with WidgetsBindingObserver {
           decoration: BoxDecoration(
             gradient: LinearGradient(
               begin: Alignment.bottomCenter,
-              end: const Alignment(0, -0.1),
+              end: Alignment.topCenter,
               colors: <Color>[
                 gradientColor,
-                const Color.fromARGB(0, 0, 0, 0),
-                const Color.fromARGB(0, 0, 0, 0),
+                Color.fromARGB(0, 0, 0, 0),
+                Color.fromARGB(0, 0, 0, 0),
+                Color.fromARGB(0, 0, 0, 0),
               ], // Gradient from https://learnui.design/tools/gradient-generator.html
             ),
           ),
@@ -1576,6 +1860,12 @@ class _VideoAppState extends State<VideoApp> with WidgetsBindingObserver {
           top: 16,
           child: _buildSettingsButton(buttonColor, buttonHoverColor),
         ),
+        if (fullScreenMonitor.canFullScreen)
+          Positioned(
+            left: 16,
+            top: 16,
+            child: _buildFullScreenButton(Colors.transparent, Color.fromARGB(100, 100, 100, 100)),
+          ),
       ],
     );
   }
@@ -1610,14 +1900,15 @@ class _VideoAppState extends State<VideoApp> with WidgetsBindingObserver {
           ),
           foregroundColor: Colors.white,
           elevation: 0,
-          onPressed: () {
+          onPressed: () async {
             if (_isPreparingMedia) return;
 
             if (_mediaLinks.isEmpty) {
               setState(() {
                 _preloadError = null;
               });
-              unawaited(_checkForMediaChanges(checkPayload: true));
+
+              await _getDownloadProgress(checkPayload: true);
             } else {
               setState(() {
                 _checkPayload = true;
@@ -1625,13 +1916,13 @@ class _VideoAppState extends State<VideoApp> with WidgetsBindingObserver {
             }
           },
           icon: const Icon(Icons.play_arrow),
-          label: const Text('Refresh A'),
+          label: const Text('Refresh'),
         ),
       ),
     );
   }
 
-  // Button to open settings
+  // Button to open Floating Settings Box
   Widget _buildSettingsButton(Color buttonColor, Color hoverColor) {
     return AnimatedSwitcher(
       duration: const Duration(milliseconds: 250),
@@ -1672,6 +1963,46 @@ class _VideoAppState extends State<VideoApp> with WidgetsBindingObserver {
     );
   }
 
+  // Button that sets screen to Full Screen or not
+  Widget _buildFullScreenButton(Color buttonColor, Color hoverColor) {
+    return AnimatedSwitcher(
+      duration: const Duration(milliseconds: 250),
+      transitionBuilder: (child, animation) => ScaleTransition(
+        scale: animation,
+        child: FadeTransition(opacity: animation, child: child),
+      ),
+      child: MouseRegion(
+        onEnter: (_) => setState(() => _isFullScreenButtonHovered = true),
+        onExit: (_) => setState(() => _isFullScreenButtonHovered = false),
+        child: FloatingActionButton.extended(
+          key: const ValueKey('full-screen-button'),
+          focusNode: _fullScreenButtonFocusNode,
+          backgroundColor: buttonColor,
+          focusColor: hoverColor,
+          hoverColor: hoverColor,
+          shape: RoundedRectangleBorder(
+            side: BorderSide(
+              width: 3,
+              color:
+                  _isFullScreenButtonHovered ||
+                      _fullScreenButtonFocusNode.hasFocus
+                  ? Colors.white
+                  : Color.fromARGB(100, 100, 100, 100),
+            ),
+            borderRadius: BorderRadiusGeometry.circular(10),
+          ),
+          foregroundColor: Colors.white,
+          elevation: 0,
+          onPressed: () {
+            fullScreenMonitor.toggleFullScreen();
+          },
+          // icon: const Icon(Icons.crop_free),
+          label: fullScreenMonitor.getIsFullScreen() ? const Icon(Icons.fullscreen_exit) : const Icon(Icons.fullscreen),
+        ),
+      ),
+    );
+  }
+
   // Restart Timers after app has been to background.
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
@@ -1689,8 +2020,10 @@ class _VideoAppState extends State<VideoApp> with WidgetsBindingObserver {
     _reloadTimer?.cancel();
     _nextPlaylistButtonFocusNode.removeListener(_handleButtonFocusChange);
     _settingsButtonFocusNode.removeListener(_handleButtonFocusChange);
+    _fullScreenButtonFocusNode.removeListener(_handleButtonFocusChange);
     _nextPlaylistButtonFocusNode.dispose();
     _settingsButtonFocusNode.dispose();
+    _fullScreenButtonFocusNode.dispose();
     unawaited(_connectivitySubscription?.cancel());
     _scheduleCheckTimer?.cancel();
     _payloadCheckTimer?.cancel();

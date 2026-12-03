@@ -7,6 +7,7 @@ import '../app_download/system_data_login_storage_io.dart'
     as storage;
 
 class SystemDataLoginFile {
+  // Read the json
   Future<Map<String, dynamic>> _readData() async {
     final contents = await storage.readSystemData();
     if (contents == null || contents.isEmpty) return <String, dynamic>{};
@@ -18,12 +19,14 @@ class SystemDataLoginFile {
     return decoded;
   }
 
+  // Write to system data
   Future<void> _writeData(Map<String, dynamic> data) {
     return storage.writeSystemData(
       const JsonEncoder.withIndent('  ').convert(data),
     );
   }
 
+  // Store the UUID
   Future<void> storeUuid() async {
     final data = await _readData();
     if (data['uuid'] is String) return;
@@ -32,11 +35,15 @@ class SystemDataLoginFile {
     await _writeData(data);
   }
 
+  // Get the UUID
   Future<String?> readUuid() async {
     final uuid = (await _readData())['uuid'];
     return uuid is String ? uuid : null;
   }
 
+  // Store system ids
+  // // mccAppId example ABC-12345
+  // // systemId example 123123123123
   Future<void> storeIds({
     required String mccAppId,
     required String systemId,
@@ -47,6 +54,9 @@ class SystemDataLoginFile {
     await _writeData(data);
   }
 
+  // Get system ids
+  // // mccAppId example ABC-12345
+  // // systemId example 123123123123
   Future<(String, String)?> readIds() async {
     final data = await _readData();
     final mccAppId = data['mccAppId'];

@@ -1,8 +1,9 @@
+// ignore_for_file: unnecessary_brace_in_string_interps
+
 import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter/rendering.dart';
-import 'package:flutter/services.dart';
 import 'package:flutter_video_test/classes/frame_link.dart';
 import 'package:flutter_video_test/classes/frame_ticker_position.dart';
 import 'package:flutter_video_test/classes/media_link.dart';
@@ -31,6 +32,7 @@ class MediaDownloader {
   }
 
   // Load frame coordinates when offline
+  // // Get id, x1, x2, y1, y2 and tickerPositions from stored json
   Future<Map<String, FrameCoordinates>> loadSavedFrameCoordinates() async {
     final directory = await downloadDirectory;
     final file = File('${directory.path}/json/frame_coordinates.json');
@@ -129,7 +131,7 @@ class MediaDownloader {
       var itemReady = false;
       switch (media.type) {
         case 'image':
-          path = await _downloadImage(link: media.link, name: media.id!);
+          path = await _downloadMedia(link: media.link, name: media.id!, directoryName: 'images');
           if (path == '') break;
           itemReady = true;
           downloadedLinks.add(
@@ -146,7 +148,7 @@ class MediaDownloader {
           debugPrint("-------------------------------------------");
           break;
         case 'video':
-          path = await _downloadVideo(link: media.link, name: media.id!);
+          path = await _downloadMedia(link: media.link, name: media.id!, directoryName: 'videos');
           if (path == '') break;
           itemReady = true;
           downloadedLinks.add(
@@ -162,8 +164,9 @@ class MediaDownloader {
           debugPrint("(${media.type}) Downloaded: ${media.link} to ${path}");
           debugPrint("-------------------------------------------");
           break;
+        // Download EVERYTHING from frame, store x1, x2, y1, y2 and frameTickerPositions in seperate JSON
         case 'frame':
-          path = await _downloadFrame(link: media.link, name: media.id!);
+          path = await _downloadMedia(link: media.link, name: media.id!, directoryName: 'frames');
           if (path == '') break;
           itemReady = true;
           downloadedLinks.add(
@@ -187,6 +190,7 @@ class MediaDownloader {
           debugPrint("(${media.type}) Downloaded: ${media.link} to ${path}");
           debugPrint("-------------------------------------------");
           break;
+        // Only download tickers which are custom made.
         case 'ticker':
           itemReady = true;
           if(media.creationType == 'custom' && media.tickerType == 2) {
@@ -221,97 +225,69 @@ class MediaDownloader {
   }
 
   // Start download on image
-  Future<String> _downloadImage({
+  Future<String> _downloadMedia({
     required String link,
     required String name,
+    required String directoryName,
     void Function(int received, int total)? onReceiveProgress,
   }) async {
+    // Retry logic params
+    int maxRetries = 3;
+    int attempt = 0;
+    Duration initialDelay = const Duration(seconds: 3); // seconds
+
     // Get image directory
     final directory = await downloadDirectory;
-    final imageDirectory = Directory('${directory.path}/images');
+    final specificDirectory = Directory('${directory.path}/$directoryName');
     final file = File(
-      '${imageDirectory.path}/$name.${_getFileExtension(link)}',
+      '${specificDirectory.path}/$name.${_getFileExtension(link)}',
     );
-
-    try {
-      if (!await file.exists()) {
-        await imageDirectory.create(recursive: true);
-        await _dio.download(
-          link,
-          file.path,
-          onReceiveProgress: onReceiveProgress,
-        );
-      }
-    } catch (e) {
-      return '';
-    }
-
-    return file.path;
-  }
-
-  // Start download on video
-  Future<String> _downloadVideo({
-    required String link,
-    required String name,
-    void Function(int received, int total)? onReceiveProgress,
-  }) async {
-    // Get video directory
-    final directory = await downloadDirectory;
-    final videoDirectory = Directory('${directory.path}/videos');
-    final file = File(
-      '${videoDirectory.path}/$name.${_getFileExtension(link)}',
-    );
-
-    // File in assets folder
-    if (!_checkHttp(link) && _checkAsset(link)) {
-      final byteData = await rootBundle.load(link);
-      await file.writeAsBytes(byteData.buffer.asUint8List(), flush: true);
-      return file.path;
-    }
 
     // File online
-    try {
-      if (!await file.exists()) {
-        await videoDirectory.create(recursive: true);
-        await _dio.download(
-          link,
-          file.path,
-          onReceiveProgress: onReceiveProgress,
-        );
+    while(true) {
+      attempt++;
+      try {
+        if (!await file.exists()) {
+          await specificDirectory.create(recursive: true);
+          final response = await _dio.download(
+            link,
+            file.path,
+            onReceiveProgress: onReceiveProgress,
+          );
+
+          print('Response status code: ${response.statusCode}');
+
+          // Check if response status is valid
+          final isValidStatus =
+            response.statusCode != null &&
+            response.statusCode! >= 200 &&
+            response.statusCode! < 300;
+
+          if (isValidStatus && await file.exists() && await file.length() > 0) {
+            return file.path; // Download succeeded
+          }
+
+          throw const HttpException('Downloaded file is missing or empty');
+        }
+        return file.path; // File already exists, return path
+      } catch (e) {
+        debugPrint('Failed to download, retrying... Attempt: $attempt/$maxRetries');
+        // Clean up partial/corrupt file if it exists
+        final partialFile = File(file.path);
+        if (await partialFile.exists()) {
+          await partialFile.delete();
+        }
+
+        // Rethrow exception if attempt limit exceeded
+        if (attempt > maxRetries) {
+          rethrow;
+        }
+
+        // Wait for for a delay before retrying.
+        final delay = initialDelay * (1 << (attempt - 1));
+        await Future.delayed(delay);
       }
-    } catch (e) {
-      return '';
     }
-
-    return file.path;
-  }
-
-  // Start download on frame
-  Future<String> _downloadFrame({
-    required String link,
-    required String name,
-    void Function(int received, int total)? onReceiveProgress,
-  }) async {
-    final directory = await downloadDirectory;
-    final frameDirectory = Directory('${directory.path}/frames');
-    final file = File(
-      '${frameDirectory.path}/$name.${_getFileExtension(link)}',
-    );
-
-    try {
-      if (!await file.exists()) {
-        await frameDirectory.create(recursive: true);
-        await _dio.download(
-          link,
-          file.path,
-          onReceiveProgress: onReceiveProgress,
-        );
-      }
-    } catch (e) {
-      return '';
-    }
-
-    return file.path;
   }
 
   // Start download on frame

@@ -11,6 +11,7 @@ dependencies:
   dio: ^5.11.1
   flutter:
     sdk: flutter
+  flutter_tvos: ^1.1.4
   flutter_cache_manager: ^3.4.5
   html: ^0.15.7
   http: ^1.6.0
@@ -20,8 +21,8 @@ dependencies:
   teno_rrule: ^0.0.10
   text_scroll: ^0.2.1
   video_player: ^2.14.0
+  video_player_win: ^3.3.2
   video_player_media_kit: ^2.0.0
-  media_kit_libs_windows_video: any
   media_kit_libs_linux: any
   wakelock_plus: ^1.8.0
   web: ^1.1.1
@@ -29,14 +30,21 @@ dependencies:
   xml: ^7.1.0
   email_validator: ^3.0.0
   uuid: ^4.6.0
+  flutter_launcher_icons: ^0.14.4
+  rename: ^3.1.0
+  window_manager: 0.6.0
+  universal_html: ^2.3.0
+  envied: ^0.3.0
 
 dev_dependencies:
   flutter_test:
     sdk: flutter
   flutter_lints: ^6.0.0
+  http_mock_adapter: ^0.6.1
+  envied_generator: ^0.3.0
+  build_runner: ^2.4.0
 
 flutter:
   uses-material-design: true
   assets:
     - assets/
-    - assets/json/secrets.json

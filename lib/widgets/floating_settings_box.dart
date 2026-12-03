@@ -77,6 +77,30 @@ class _FloatingSettingsBoxState extends State<FloatingSettingsBox> {
     });
   }
 
+  // Disconnect system
+  // // Set all textboxes text to nothing
+  // // Set startReadOnly to false so textboxes can be edited
+  // // Start next frame unfocus disconnect button and focus settings button
+  Future<void> _disconnectSystem() async {
+    await widget.onDisconnected();
+
+    await _file.storeIds(mccAppId: '', systemId: '');
+    _systemIdController.text = '';
+    _mccId1Controller.text = '';
+    _mccId2Controller.text = '';
+    setState(() {
+      _startReadOnly = false;
+    });
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) {
+        _disconnectFocusNode.unfocus();
+        _settingsFocusScope.requestFocus(_submitFocusNode);
+      }
+    });
+  }
+
+  // Initialize text fields if there's ids saved
+  // // Set textfields to ids stored
   Future<void> initTextFields() async {
     String systemId = '';
     String mccId1 = '';
@@ -107,7 +131,9 @@ class _FloatingSettingsBoxState extends State<FloatingSettingsBox> {
     }
   }
 
+  // Custom Widget to create a text input.
   Widget _buildTextInput({
+    required Key key,
     required String text,
     required String hintText,
     required TextInputTypeCustom type,
@@ -154,6 +180,7 @@ class _FloatingSettingsBoxState extends State<FloatingSettingsBox> {
         ),
         SizedBox(
           child: TextFormField(
+            key: key,
             enabled: isEnabled,
             focusNode: focusNode,
             readOnly: _startReadOnly || !_isEditing,
@@ -215,6 +242,7 @@ class _FloatingSettingsBoxState extends State<FloatingSettingsBox> {
 
   }
 
+  // Begin editing a textfield by requesting focus to the textfield
   void _beginEditing(FocusNode focusNode) {
     if (_startReadOnly || _isEditing || _isConnecting) return;
 
@@ -227,6 +255,7 @@ class _FloatingSettingsBoxState extends State<FloatingSettingsBox> {
     });
   }
 
+  // On finished editing request focus to overlaying focusnode
   void _finishEditing(FocusNode focusNode) {
     if (!_isEditing) return;
 
@@ -236,19 +265,89 @@ class _FloatingSettingsBoxState extends State<FloatingSettingsBox> {
     focusNode.requestFocus();
   }
 
+  // Button Style for elevated buttons to make it easier to edit
+  ButtonStyle _elevatedButtonStyle({
+    required Color textColor,
+    required Color disabledColor,
+    required Color focusedColor,
+    required Color idleColor,
+  }) {
+    return ButtonStyle(
+      foregroundColor: WidgetStatePropertyAll<Color>(textColor),
+      backgroundColor: WidgetStateProperty<Color>.fromMap(
+        <WidgetStatesConstraint, Color>{
+          WidgetState.disabled: disabledColor,
+          WidgetState.pressed: focusedColor,
+          WidgetState.focused | WidgetState.hovered: focusedColor,
+          WidgetState.any: idleColor,
+        },
+      ),
+      side: WidgetStateProperty<BorderSide>.fromMap(
+        <WidgetStatesConstraint, BorderSide>{
+          WidgetState.disabled: BorderSide(color: disabledColor),
+          WidgetState.pressed: BorderSide(color: Colors.white, width: _buttonBorderWidth),
+          WidgetState.focused | WidgetState.hovered: BorderSide(color: Colors.white, width: _buttonBorderWidth),
+          WidgetState.any: BorderSide(color: idleColor),
+        },
+      ),
+    );
+  }
+
+  // Confirmation log to ask if user is sure to disconnect.
+  Future<void> _buildConfirmationDialog() async {
+    return showDialog<void>(
+      context: context,
+      barrierDismissible: false, // user must tap button!
+      builder: (BuildContext context) {
+        return AlertDialog(
+          title: Text('Are you sure you want to disconnect?', style: TextStyle(color: _textColor)),
+          backgroundColor: _backgroundColor,
+          content: SingleChildScrollView(
+            child: ListBody(
+              children: <Widget>[
+                Text('Disconnecting will delete all media from this screen.', style: TextStyle(color: _textColor)),
+                Text('You will not be able to reconnect without WiFi', style: TextStyle(color: _textColor)),
+              ],
+            ),
+          ),
+          actions: <Widget>[
+            ElevatedButton(
+              style: _elevatedButtonStyle(
+                textColor: _textColor, 
+                disabledColor: _disabledButtonIdleColor, 
+                focusedColor: Colors.red, 
+                idleColor: Color.fromARGB(255, 255, 0, 0),
+              ),
+              child: const Text('Disconnect'),
+              onPressed: () {
+               _disconnectSystem();
+                Navigator.of(context).pop();
+              },
+            ),
+            ElevatedButton(
+              style: _elevatedButtonStyle(
+                textColor: _textColor, 
+                disabledColor: _disabledButtonIdleColor, 
+                focusedColor: _focusColor, 
+                idleColor: _buttonIdleColor
+              ),
+              child: const Text('Cancel'),
+              onPressed: () {
+                Navigator.of(context).pop();
+              },
+            ),
+          ],
+        );
+      },
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     return Container(
       width: 500,
       decoration: BoxDecoration(
           color: _backgroundColor,
-          // boxShadow: [
-          //   BoxShadow(
-          //       offset: Offset.fromDirection(1, 2),
-          //       spreadRadius: 1,
-          //       blurRadius: 3,
-          //       color: Colors.grey)
-          // ],
           borderRadius: const BorderRadius.all(Radius.circular(20)),
           border: Border.all(
               color: _borderColor,
@@ -267,6 +366,7 @@ class _FloatingSettingsBoxState extends State<FloatingSettingsBox> {
                     event.logicalKey == LogicalKeyboardKey.escape ||
                     event.logicalKey == LogicalKeyboardKey.goBack ||
                     event.logicalKey == LogicalKeyboardKey.browserBack;
+                // Stop editing if any isBackKey is pressed
                 if (isBackKey && event is KeyDownEvent) {
                   if (_isEditing) {
                     _finishEditing(
@@ -290,6 +390,7 @@ class _FloatingSettingsBoxState extends State<FloatingSettingsBox> {
                   return KeyEventResult.ignored;
                 }
 
+                // Set focusnodes in a list to be used
                 List<FocusNode> focusNodes = [
                   _closeFocusNode,
                   _systemIdFocusNode,
@@ -305,9 +406,13 @@ class _FloatingSettingsBoxState extends State<FloatingSettingsBox> {
                     _cancelFocusNode,
                   ];
                 }
+                // Set current index to focusnode with focus
                 final currentIndex =
                     focusNodes.indexWhere((focusNode) => focusNode.hasFocus);
-                // Check if any of the nodes highlighted is in a row
+                
+                // Make key logic for focusnodes
+                //  Example: Submit button goes to next focusnode 
+                //    by either pressing up or right button
                 if (    currentIndex >= 0 &&
                    (    focusNodes[currentIndex] == _submitFocusNode ||
                         focusNodes[currentIndex] == _cancelFocusNode ||
@@ -384,6 +489,8 @@ class _FloatingSettingsBoxState extends State<FloatingSettingsBox> {
                   return KeyEventResult.handled;
                 }
 
+                // If not editing go to the next focusnode.
+                //  Pressing either select, enter or numpad enter starts editing the textfield
                 if (!_isEditing &&
                    (event.logicalKey == LogicalKeyboardKey.select ||
                     event.logicalKey == LogicalKeyboardKey.enter  ||
@@ -428,28 +535,22 @@ class _FloatingSettingsBoxState extends State<FloatingSettingsBox> {
                           'Connect screen',
                           style: TextStyle(fontSize: 25.0, fontWeight: FontWeight(600), color: _textColor),
                         ),
+                        // X button top right
                         ElevatedButton(
+                          key: ValueKey('close-button'),
                           focusNode: _closeFocusNode,
-                          onPressed: widget.onCloseSettings,
-                          style: ButtonStyle(
-                            foregroundColor: WidgetStatePropertyAll<Color>(_textColor),
-                            backgroundColor: WidgetStateProperty<Color>.fromMap(
-                              <WidgetStatesConstraint, Color>{
-                                WidgetState.any: Colors.transparent,
-                              },
-                            ),
-                            side: WidgetStateProperty<BorderSide>.fromMap(
-                              <WidgetStatesConstraint, BorderSide>{
-                                WidgetState.pressed: BorderSide(color: Colors.white, width: _buttonBorderWidth),
-                                WidgetState.focused | WidgetState.hovered: BorderSide(color: Colors.white, width: _buttonBorderWidth),
-                                WidgetState.any: BorderSide(color: Colors.transparent),
-                              },
-                            ),
+                          onPressed: _isConnecting ? null : widget.onCloseSettings,
+                          style: _elevatedButtonStyle(
+                            textColor: _textColor, 
+                            disabledColor: Colors.transparent, 
+                            focusedColor: Colors.transparent, 
+                            idleColor: Colors.transparent
                           ),
-                          child: Text('X'),
+                          child: _isConnecting ? null : Text('X'),
                         )
                       ],
                     ),
+                    // Show error if there is a connection error
                     if (_connectionError != null)
                       Container(
                         margin: const EdgeInsets.symmetric(vertical: 12),
@@ -466,15 +567,17 @@ class _FloatingSettingsBoxState extends State<FloatingSettingsBox> {
                             const SizedBox(width: 8),
                             Expanded(
                               child: Text(
-                                'Could not prepare media:\n$_connectionError',
+                                'Could not connect to server:\n$_connectionError',
                                 style: TextStyle(color: Colors.red.shade900),
                               ),
                             ),
                           ],
                         ),
                       ),
+                    // System ID input
                     _buildTextInput(
-                      text: 'Systeem ID',
+                      key: ValueKey('system-id'),
+                      text: 'System ID',
                       hintText: '123123123123',
                       type: TextInputTypeCustom.code,
                       controller: _systemIdController,
@@ -484,12 +587,14 @@ class _FloatingSettingsBoxState extends State<FloatingSettingsBox> {
                       minLength: 12,
                       maxLength: 12,
                     ),
+                    // MCC App Id
                     Row( //
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
                         Expanded(
                           child:  _buildTextInput(
-                            text: 'MCC Koppel Code',
+                            key: ValueKey('mcc-app-id-1'),
+                            text: 'MCC App ID',
                             hintText: 'ABC',
                             type: TextInputTypeCustom.text,
                             controller: _mccId1Controller,
@@ -513,6 +618,7 @@ class _FloatingSettingsBoxState extends State<FloatingSettingsBox> {
                         ),
                         Expanded(
                           child: _buildTextInput(
+                            key: ValueKey('mcc-app-id-2'),
                             text: '',
                             hintText: '12345',
                             type: TextInputTypeCustom.code,
@@ -530,9 +636,12 @@ class _FloatingSettingsBoxState extends State<FloatingSettingsBox> {
                       padding: const EdgeInsets.symmetric(vertical: 16),
                       child: Row(
                         children: [
+                          // If not readonly show submit button
+                          //  else show disconnect button
                           !_startReadOnly ?
                           Expanded(
                             child: ElevatedButton(
+                              key: ValueKey('submit-button'),
                               focusNode: _submitFocusNode,
                               onPressed: _isConnecting ? null : () async {
                                 // Validate returns true if the form is valid, or false otherwise.
@@ -643,92 +752,40 @@ class _FloatingSettingsBoxState extends State<FloatingSettingsBox> {
                                   }
                                 }
                               },
-                              style: ButtonStyle(
-                                foregroundColor: WidgetStatePropertyAll<Color>(_textColor),
-                                backgroundColor: WidgetStateProperty<Color>.fromMap(
-                                  <WidgetStatesConstraint, Color>{
-                                    WidgetState.disabled: _disabledButtonIdleColor,
-                                    WidgetState.pressed: _buttonFocusColor,
-                                    WidgetState.focused | WidgetState.hovered: _buttonFocusColor,
-                                    WidgetState.any: _buttonIdleColor,
-                                  },
-                                ),
-                                side: WidgetStateProperty<BorderSide>.fromMap(
-                                  <WidgetStatesConstraint, BorderSide>{
-                                    WidgetState.disabled: BorderSide(color: _disabledButtonIdleColor),
-                                    WidgetState.pressed: BorderSide(color: Colors.white, width: _buttonBorderWidth),
-                                    WidgetState.focused | WidgetState.hovered: BorderSide(color: Colors.white, width: _buttonBorderWidth),
-                                    WidgetState.any: BorderSide(color: _buttonIdleColor),
-                                  },
-                                ),
+                              style: _elevatedButtonStyle(
+                                textColor: _textColor, 
+                                disabledColor: _disabledButtonIdleColor, 
+                                focusedColor: _buttonFocusColor, 
+                                idleColor: _buttonIdleColor
                               ),
                               child: const Text('Submit'),
                             ),
                           ) : Expanded(
                             child: ElevatedButton(
                               focusNode: _disconnectFocusNode,
-                              style: ButtonStyle(
-                                foregroundColor: WidgetStatePropertyAll<Color>(_textColor),
-                                backgroundColor: WidgetStateProperty<Color>.fromMap(
-                                  <WidgetStatesConstraint, Color>{
-                                    WidgetState.disabled: _disabledButtonIdleColor,
-                                    WidgetState.pressed: Colors.red,
-                                    WidgetState.focused | WidgetState.hovered: Colors.red,
-                                    WidgetState.any: Color.fromARGB(255, 255, 0, 0),
-                                  },
-                                ),
-                                side: WidgetStateProperty<BorderSide>.fromMap(
-                                  <WidgetStatesConstraint, BorderSide>{
-                                    WidgetState.disabled: BorderSide(color: _disabledButtonIdleColor),
-                                    WidgetState.pressed: BorderSide(color: Colors.white, width: _buttonBorderWidth),
-                                    WidgetState.focused | WidgetState.hovered: BorderSide(color: Colors.white, width: _buttonBorderWidth),
-                                    WidgetState.any: BorderSide(color: Color.fromARGB(255, 255, 0, 0)),
-                                  },
-                                ),
+                              style: _elevatedButtonStyle(
+                                textColor: _textColor, 
+                                disabledColor: _disabledButtonIdleColor, 
+                                focusedColor: Colors.red, 
+                                idleColor: Color.fromARGB(255, 255, 0, 0),
                               ),
                               onPressed: () async {
-                                await widget.onDisconnected();
-
-                                await _file.storeIds(mccAppId: '', systemId: '');
-                                _systemIdController.text = '';
-                                _mccId1Controller.text = '';
-                                _mccId2Controller.text = '';
-                                setState(() {
-                                  _startReadOnly = false;
-                                });
-                                WidgetsBinding.instance.addPostFrameCallback((_) {
-                                  if (mounted) {
-                                    _disconnectFocusNode.unfocus();
-                                    _settingsFocusScope.requestFocus(_submitFocusNode);
-                                  }
-                                });
+                                _buildConfirmationDialog();
                               }, 
                               child: const Text('Disconnect Screen')
                             ),
                           ),
                           const SizedBox(width: 12),
+                          // Cancel button
                           Expanded(
                             child: ElevatedButton(
                               focusNode: _cancelFocusNode,
                               onPressed: _disableCancel ? null : widget.onCloseSettings,
-                              style: ButtonStyle(
-                                foregroundColor: WidgetStatePropertyAll<Color>(_textColor),
-                                backgroundColor: WidgetStateProperty<Color>.fromMap(
-                                  <WidgetStatesConstraint, Color>{
-                                    WidgetState.disabled: _disabledButtonIdleColor,
-                                    WidgetState.pressed: _buttonFocusColor,
-                                    WidgetState.focused | WidgetState.hovered: _buttonFocusColor,
-                                    WidgetState.any: _buttonIdleColor,
-                                  },
-                                ),
-                                side: WidgetStateProperty<BorderSide>.fromMap(
-                                  <WidgetStatesConstraint, BorderSide>{
-                                    WidgetState.disabled: BorderSide(color: _disabledButtonIdleColor),
-                                    WidgetState.pressed: BorderSide(color: Colors.white, width: _buttonBorderWidth),
-                                    WidgetState.focused | WidgetState.hovered: BorderSide(color: Colors.white, width: _buttonBorderWidth),
-                                    WidgetState.any: BorderSide(color: _buttonIdleColor),
-                                  },
-                                ),
+                              style: _elevatedButtonStyle(
+                                textColor: _textColor, 
+                                disabledColor: _disabledButtonIdleColor, 
+                                focusedColor: _buttonFocusColor, 
+                                idleColor: _buttonIdleColor
                               ),
                               child: const Text('Cancel'),
                             ),
@@ -766,6 +823,7 @@ class _FloatingSettingsBoxState extends State<FloatingSettingsBox> {
   }
 }
 
+// Format input to be fully uppercase
 class _UpperCaseTextFormatter extends TextInputFormatter {
   @override
   TextEditingValue formatEditUpdate(

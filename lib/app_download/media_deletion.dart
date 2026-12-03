@@ -1,5 +1,6 @@
 import 'dart:io';
 
+import 'package:flutter/material.dart';
 import 'package:flutter_video_test/app_download/media_downloader.dart';
 
 class MediaDeletion {
@@ -39,12 +40,13 @@ class MediaDeletion {
           ? filename
           : filename.substring(0, extensionIndex);
       if (!apiIds.contains(id)) {
-        print('Deleting $id');
+        debugPrint('Deleting $id');
         await entity.delete();
       }
     }
   }
 
+  // Delete everything stored except for systemData
   Future<void> fullyDeleteMedia() async{
     final directory = await _mediaDownloader.downloadDirectory;
 

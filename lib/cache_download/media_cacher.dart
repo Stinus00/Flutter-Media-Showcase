@@ -142,6 +142,7 @@ class MediaCacher {
     return web.URL.createObjectURL(blob);
   }
 
+  // Load video from IndexedDB and return a blob URL.
   Future<String> loadVideoBlobUrlFromIndexedDB(String id) async {
     return _getOrCreateBlobUrl('videos:$id', () async {
       final bytes = await getMediaWeb('videos', id);
@@ -240,18 +241,6 @@ class MediaCacher {
     return url; // Return the video ID for retrieval later
   }
 
-  // // Load video from IndexedDB and return a blob URL.
-  // Future<String> loadVideoBlobUrlFromIndexedDB(String id) async {
-  //   return _getOrCreateBlobUrl('videos:$id', () async {
-  //     final bytes = await getMediaWeb('videos', id);
-  //     if (bytes == null || bytes.isEmpty) {
-  //       throw StateError(
-  //         'Video bytes are missing or empty in IndexedDB for "$id".',
-  //       );
-  //     }
-  //   }
-  // }
-
   // Put image into IndexedDB
   Future<String> _cacheWebImage(
     String imageId,
@@ -293,33 +282,13 @@ class MediaCacher {
     return url; // Return the image url for retrieval later
   }
 
-  // // Get or create a blob URL for the given key.
-  // // // If the blob URL is already cached, return it.
-  // // // Otherwise, create a new blob URL using the provided `create` function and cache it.
-  // Future<String> _getOrCreateBlobUrl(
-  //   String key,
-  //   Future<String> Function() create,
-  // ) async {
-  //   final cached = _blobUrlCache[key];
-  //   if (cached != null) return cached;
-
-  //   final txn = db.transaction('images', idbModeReadWrite);
-  //   final store = txn.objectStore('images');
-
-  //   await store.put({'bytes': bytes}, imageId);
-
-  //   await txn.completed;
-
-  //   return url; // Return the image url for retrieval later
-  // }
-
-  // Put image into IndexedDB
+  // Put frame into IndexedDB
   Future<String> _cacheWebFrame(
     String frameId,
     String url,
     void Function(double progress)? onProgress,
   ) async {
-    // Check if image exists in database.
+    // Check if frame exists in database.
     // If it does skip download part.
     if (await containsMediaWeb('frames', frameId)) {
       final bytes = await getMediaWeb('frames', frameId);
@@ -328,7 +297,7 @@ class MediaCacher {
       }
     }
 
-    // Get image in bytes format.
+    // Get frame in bytes format.
     final response = await Dio().get<List<int>>(
       url,
       options: Options(
@@ -413,6 +382,7 @@ class MediaCacher {
     return keys.whereType<String>().toSet();
   }
 
+  // Remove blobURL in dictionary
   void forgetBlobUrlWeb(String store, String id) {
     _blobUrlCache.remove('$store:$id');
   }

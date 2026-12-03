@@ -3,7 +3,6 @@ import 'dart:io';
 
 import 'package:flutter/foundation.dart';
 import 'package:dio/dio.dart';
-import 'package:flutter/services.dart';
 import 'package:flutter_video_test/classes/api_mcc_data.dart';
 import 'package:flutter_video_test/cache_download/media_cache_deletion.dart';
 import 'package:flutter_video_test/api/api_xml_handler.dart';
@@ -17,6 +16,7 @@ import 'package:flutter_video_test/classes/frame_ticker_position.dart';
 import 'package:flutter_video_test/classes/media_link.dart';
 import 'package:flutter_video_test/classes/system_data_login_file.dart';
 import 'package:flutter_video_test/classes/ticker_link.dart';
+import 'package:flutter_video_test/secrets/env.dart';
 import 'package:intl/intl.dart';
 import 'package:teno_rrule/teno_rrule.dart';
 
@@ -58,15 +58,18 @@ class ApiCall {
   final _playlistsMapFrames = {};
   final _playlistsMapTickers = {};
 
+  // Try and connect to API
+  // // Return 'true' if could connect
+  // // Return 'false' if couldn't connect
   Future<bool> tryConnect(String systemId) async {
     if(systemId.isEmpty) return false;
     String fullSystemId = '${systemId}_1';
-    final secrets = await _getSecrets();
 
     // try {
-      _dio.options.headers[secrets['api_header']] = secrets['api_key'];
+      _dio.options.headers[Env.apiHeader] = Env.apiKey;
 
-      final url = 'https://api.mediacontrolcenter.com/api/v1/system/$fullSystemId/export-full';
+      final url = '${Env.apiUrl1}/$fullSystemId/${Env.apiUrl2}';
+      print(url);
       final response = await _dio.get(url);
       // await _saveApiResponse(response);
       if (response.statusCode == 200) {
@@ -79,12 +82,11 @@ class ApiCall {
     // }
   }
   
-  // Get data from URL
+  // Get media gotten from API
+  // // Build images and videos gotten from API response
   Future<List<MediaLink>> getMediaFromApi({
     void Function(int completed, int total)? onProgress,
   }) async {
-    // await _downloader.cleanupAppDirectory();
-
     try {
       final responseJson = _currentResponseJson;
       final data = responseJson == null
@@ -105,6 +107,8 @@ class ApiCall {
     }
   }
 
+  // Get FrameLinks gotten from API
+  // // Build frames gotten from API response
   Future<List<FrameLink>> getFrameLinksFromApi({
     void Function(int completed, int total)? onProgress,
   }) async {
@@ -126,6 +130,8 @@ class ApiCall {
     }
   }
 
+  // Get TickerLinks from API
+  // // Build tickers gotten from API response
   Future<(List<TickerLink>, List<TickerLink>)> getTickerLinksFromApi({
     void Function(int completed, int total)? onProgress,
   }) async {
@@ -169,7 +175,7 @@ class ApiCall {
     return (media: media, frames: frames, tickers: tickers);
   }
 
-  // Check if API responses are different
+  // Check if current API response is different compared to old API response
   Future<bool> hasPayloadChanged() async {
     try {
       final data = await _getJsonFromUrl();
@@ -229,32 +235,41 @@ class ApiCall {
   // // Depends if schedules gathered from API get active at this time.
   Future<List<MediaLink>> rebuildMediaForCurrentSchedules({
     DateTime? now,
+    void Function(int completed, int total)? onProgress,
   }) async {
     final responseJson = _pendingResponseJson ?? _currentResponseJson;
     if (responseJson == null) {
       throw StateError('Media must be loaded before rebuilding the playlist.');
     }
-    return _buildMediaFromResponse(responseJson, now: now ?? DateTime.now());
+    return _buildMediaFromResponse(responseJson, now: now ?? DateTime.now(), onProgress: onProgress);
   }
 
+  // Rebuild frames if needed
+  // // Depends if schedules which are already loaded need to be unloaded
+  // // Depends if schedules gathered from API get active at this time.
   Future<List<FrameLink>> rebuildFramesForCurrentSchedules({
     DateTime? now,
+    void Function(int completed, int total)? onProgress,
   }) async {
     final responseJson = _pendingResponseJson ?? _currentResponseJson;
     if (responseJson == null) {
       throw StateError('Media must be loaded before rebuilding the playlist.');
     }
-    return _buildFramesFromResponse(responseJson, now: now ?? DateTime.now());
+    return _buildFramesFromResponse(responseJson, now: now ?? DateTime.now(), onProgress: onProgress);
   }
 
+  // Rebuild tickers if needed
+  // // Depends if schedules which are already loaded need to be unloaded
+  // // Depends if schedules gathered from API get active at this time.
   Future<(List<TickerLink>, List<TickerLink>)> rebuildTickersForCurrentSchedules({
     DateTime? now,
+    void Function(int completed, int total)? onProgress,
   }) async {
     final responseJson = _pendingResponseJson ?? _currentResponseJson;
     if (responseJson == null) {
       throw StateError('Media must be loaded before rebuilding the playlist.');
     }
-    return _buildTickersFromResponse(responseJson, now: now ?? DateTime.now());
+    return _buildTickersFromResponse(responseJson, now: now ?? DateTime.now(), onProgress: onProgress);
   }
 
   // Get the media Ids gathered from response
@@ -353,6 +368,15 @@ class ApiCall {
     return (images: imageIds, videos: videoIds, frames: frameIds);
   }
 
+  @visibleForTesting
+  Future<List<MediaLink>> buildMediaFromResponse(
+    String jsonString, {
+      required DateTime now,
+    }
+  ) async {
+    return await _buildMediaFromResponse(jsonString, now: now);
+  }
+
   // Build media list from response
   Future<List<MediaLink>> _buildMediaFromResponse(
     String jsonString, {
@@ -363,41 +387,57 @@ class ApiCall {
     final shuffleList = <dynamic>[];
     final mainList = <dynamic>[];
     final combinedList = <dynamic>[];
-    final mapJson = jsonDecode(jsonString) as Map<String, dynamic>;
-    final playlists = mapJson['playlists']['slides'];
-    _playlistsMapMedia.clear();
-    _mapPlaylists(playlists);
 
-    final groupSchedules = _getGroupSchedules(
-      media,
-      mapJson,
-      'slides',
-      now: now,
-    );
-    final systemSchedules = _getSystemSchedules(
-      media,
-      mapJson,
-      'slides',
-      now: now,
-    );
+    try {
 
-    _getPlaylistData(media, shuffleList, mainList, 'slides');
-    shuffleList.shuffle();
+      final mapJson = jsonDecode(jsonString) as Map<String, dynamic>;
+      final playlists = mapJson['playlists']['slides'];
+      _playlistsMapMedia.clear();
+      _mapPlaylists(playlists);
 
-    combinedList
-      ..addAll(mainList)
-      ..addAll(shuffleList);
+      final groupSchedules = _getGroupSchedules(
+        media,
+        mapJson,
+        'slides',
+        now: now,
+      );
+      final systemSchedules = _getSystemSchedules(
+        media,
+        mapJson,
+        'slides',
+        now: now,
+      );
 
-    final mediaLinks = await _convertMediaToMediaLink(combinedList);
-    final downloadedMediaLinks = await _downloadMedia(
-      mediaLinks,
-      onProgress: onProgress,
-    );
-    await _saveApiResponse(jsonString);
-    _currentResponseJson = jsonString;
-    _pendingResponseJson = null;
-    _lastActiveScheduleIds = _scheduleIds(groupSchedules, systemSchedules);
-    return downloadedMediaLinks;
+      _getPlaylistData(media, shuffleList, mainList, 'slides');
+      shuffleList.shuffle();
+
+      combinedList
+        ..addAll(mainList)
+        ..addAll(shuffleList);
+
+      final mediaLinks = await _convertMediaToMediaLink(combinedList);
+      final downloadedMediaLinks = await _downloadMedia(
+        mediaLinks,
+        onProgress: onProgress,
+      );
+      await _saveApiResponse(jsonString);
+      _currentResponseJson = jsonString;
+      _pendingResponseJson = null;
+      _lastActiveScheduleIds = _scheduleIds(groupSchedules, systemSchedules);
+      return downloadedMediaLinks;
+    } catch (error) {
+      debugPrint('Build Media Error: $error');
+      rethrow;
+    }
+  }
+
+  @visibleForTesting
+  Future<List<FrameLink>> buildFramesFromResponse(
+    String jsonString, {
+      required DateTime now,
+    }
+  ) async {
+    return await _buildFramesFromResponse(jsonString, now: now);
   }
 
   // Build frames list from response
@@ -439,6 +479,15 @@ class ApiCall {
     return downloadedFramesLinks;
   }
 
+  @visibleForTesting
+  Future<(List<TickerLink>, List<TickerLink>)> buildTickersFromResponse(
+    String jsonString, {
+      required DateTime now,
+    }
+  ) async {
+    return await _buildTickersFromResponse(jsonString, now: now);
+  }
+
   // Build ticker lists from response
   // // Two lists for the different tickers
   Future<(List<TickerLink>, List<TickerLink>)> _buildTickersFromResponse(
@@ -478,17 +527,21 @@ class ApiCall {
       secondaryList,
       useSavedTickerStrings: useSavedTickerStrings,
     );
+
     final tickerTotal = tickerLinksMain.length + tickerLinksSecondary.length;
     onProgress?.call(0, tickerTotal);
+
     final downloadedTickerLinksMain = await _downloadTickers(
       tickerLinksMain,
-      onProgress: (completed, _) => onProgress?.call(completed, tickerTotal),
+      onProgress: (completed, _) => 
+          onProgress?.call(completed, tickerTotal),
     );
     final downloadedTickerLinksSecondary = await _downloadTickers(
       tickerLinksSecondary,
       onProgress: (completed, _) =>
           onProgress?.call(tickerLinksMain.length + completed, tickerTotal),
     );
+
     _currentResponseJson = jsonString;
     _pendingResponseJson = null;
     _lastActiveScheduleTickerIds = _scheduleIds(groupSchedules, systemSchedules);
@@ -498,7 +551,8 @@ class ApiCall {
   // Get JSON from api
   Future<Map<String, dynamic>> _getJsonFromUrl() async {
     try {
-      final secrets = await _getSecrets();
+      final uuid = await SystemDataLoginFile().readUuid();
+
       final systemData = await SystemDataLoginFile().readIds();
       String systemId = '';
       if (systemData != null) {
@@ -518,13 +572,13 @@ class ApiCall {
         // }
       }
 
+      if(uuid == null || uuid.isEmpty) throw ApiException(600 ,'No UUID found.');
       if(systemId.isEmpty) throw ApiException(600 ,'No SystemID found.');
 
-      _dio.options.headers['X-BCM-API-KEY'] = secrets['api_key'];
-      _dio.options.headers['X-BCM-UUID'] = '0000-0000';
+      _dio.options.headers[Env.apiHeader] = Env.apiKey;
+      _dio.options.headers[Env.apiUUID] = uuid;
 
-      final url = 'https://api.mediacontrolcenter.com/api/v1/system/$systemId/export-full';
-      // final url = secrets['api_url'];
+      final url = '${Env.apiUrl1}/$systemId/${Env.apiUrl2}';
       final urlNow = '$url?start=${_getCurrentDate()}';
 
       final response = await _dio.get(urlNow);
@@ -565,6 +619,7 @@ class ApiCall {
     return _getActiveGroupSchedules(data, type, now: now);
   }
 
+  // Get groupschedules that are active at the current moment using Recurrence Rules
   List<dynamic> _getActiveGroupSchedules(
     Map<String, dynamic> data,
     String type, {
@@ -603,6 +658,7 @@ class ApiCall {
     return _getActiveSystemSchedules(data, type, now: now);
   }
 
+  // Get systemschedules that are active at the current moment using Recurrence Rules
   List<dynamic> _getActiveSystemSchedules(
     Map<String, dynamic> data,
     String type, {
@@ -623,6 +679,7 @@ class ApiCall {
     return _scheduleIds(groupSchedules, systemSchedules);
   }
 
+  // Get all schedule IDS Videos and Frames that are active at the current moment
   Set<String> _getActiveScheduleIds(
     Map<String, dynamic> data, {
     required DateTime now,
@@ -632,6 +689,7 @@ class ApiCall {
     return _scheduleIds(groupSchedules, systemSchedules);
   }
 
+  // Get all schedule IDS Frames that are active at the current moment
   Set<String> _getActiveScheduleFrameIds(
     Map<String, dynamic> data, {
     required DateTime now,
@@ -641,6 +699,7 @@ class ApiCall {
     return _scheduleIds(groupSchedules, systemSchedules);
   }
 
+  // Get all schedule IDS Tickers and Frames that are active at the current moment
   Set<String> _getActiveScheduleTickerIds(
     Map<String, dynamic> data, {
       required DateTime now,
@@ -1044,6 +1103,7 @@ class ApiCall {
     }
   }
 
+  // Delete EVERYTHING stored
   Future<void> fullyDeleteStoredMedia() async {
     if (kIsWeb) {
       await _mediaCacheDeletion.fullyDeleteMedia();
@@ -1124,15 +1184,6 @@ class ApiCall {
       parsed.millisecond,
       parsed.microsecond,
     );
-  }
-
-  // Get secrets in secrets.json
-  Future<dynamic> _getSecrets() async {
-    final String jsonString = await rootBundle.loadString(
-      'assets/json/secrets.json',
-    );
-
-    return jsonDecode(jsonString);
   }
 
   // Format date for Recurrence Rule

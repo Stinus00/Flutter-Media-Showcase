@@ -119,7 +119,8 @@ app.*.symbols
 !/dev/ci/**/Gemfile.lock
 
 # Secrets
-secrets.json
+.env
+lib/secrets/env.g.dart
 
 # DS Store
 .DS_Store
