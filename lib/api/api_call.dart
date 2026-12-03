@@ -17,6 +17,7 @@ import 'package:flutter_video_test/classes/frame_ticker_position.dart';
 import 'package:flutter_video_test/classes/media_link.dart';
 import 'package:flutter_video_test/classes/system_data_login_file.dart';
 import 'package:flutter_video_test/classes/ticker_link.dart';
+import 'package:flutter_video_test/secrets/env.dart';
 import 'package:intl/intl.dart';
 import 'package:teno_rrule/teno_rrule.dart';
 
@@ -64,12 +65,12 @@ class ApiCall {
   Future<bool> tryConnect(String systemId) async {
     if(systemId.isEmpty) return false;
     String fullSystemId = '${systemId}_1';
-    final secrets = await _getSecrets();
 
     // try {
-      _dio.options.headers[secrets['api_header']] = secrets['api_key'];
+      _dio.options.headers[Env.apiHeader] = Env.apiKey;
 
-      final url = 'https://api.mediacontrolcenter.com/api/v1/system/$fullSystemId/export-full';
+      final url = '${Env.apiUrl1}/$fullSystemId/${Env.apiUrl2}';
+      print(url);
       final response = await _dio.get(url);
       // await _saveApiResponse(response);
       if (response.statusCode == 200) {
@@ -551,7 +552,8 @@ class ApiCall {
   // Get JSON from api
   Future<Map<String, dynamic>> _getJsonFromUrl() async {
     try {
-      final secrets = await _getSecrets();
+      final uuid = await SystemDataLoginFile().readUuid();
+
       final systemData = await SystemDataLoginFile().readIds();
       String systemId = '';
       if (systemData != null) {
@@ -571,13 +573,13 @@ class ApiCall {
         // }
       }
 
+      if(uuid == null || uuid.isEmpty) throw ApiException(600 ,'No UUID found.');
       if(systemId.isEmpty) throw ApiException(600 ,'No SystemID found.');
 
-      _dio.options.headers['X-BCM-API-KEY'] = secrets['api_key'];
-      _dio.options.headers['X-BCM-UUID'] = '0000-0000';
+      _dio.options.headers[Env.apiHeader] = Env.apiKey;
+      _dio.options.headers[Env.apiUUID] = uuid;
 
-      final url = 'https://api.mediacontrolcenter.com/api/v1/system/$systemId/export-full';
-      // final url = secrets['api_url'];
+      final url = '${Env.apiUrl1}/$systemId/${Env.apiUrl2}';
       final urlNow = '$url?start=${_getCurrentDate()}';
 
       final response = await _dio.get(urlNow);
@@ -1183,15 +1185,6 @@ class ApiCall {
       parsed.millisecond,
       parsed.microsecond,
     );
-  }
-
-  // Get secrets in secrets.json
-  Future<dynamic> _getSecrets() async {
-    final String jsonString = await rootBundle.loadString(
-      'assets/json/secrets.json',
-    );
-
-    return jsonDecode(jsonString);
   }
 
   // Format date for Recurrence Rule
