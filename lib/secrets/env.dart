@@ -14,7 +14,7 @@ abstract class Env {
   @EnviedField(varName: 'API_HEADER')
   static const String apiHeader = _Env.apiHeader;
 
-    @EnviedField(varName: 'API_UUID_Header')
+    @EnviedField(varName: 'API_UUID_HEADER')
   static const String apiUUID = _Env.apiUUID;
 
   @EnviedField(varName: 'API_KEY')
