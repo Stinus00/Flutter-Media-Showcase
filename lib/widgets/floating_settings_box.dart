@@ -306,7 +306,7 @@ class _FloatingSettingsBoxState extends State<FloatingSettingsBox> {
             child: ListBody(
               children: <Widget>[
                 Text('Disconnecting will delete all media from this screen.', style: TextStyle(color: _textColor)),
-                Text('You will not be able to reconnect without WiFi', style: TextStyle(color: _textColor)),
+                Text('You will not be able to reconnect without an internet connection.', style: TextStyle(color: _textColor)),
               ],
             ),
           ),
