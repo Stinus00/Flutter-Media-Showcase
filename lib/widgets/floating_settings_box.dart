@@ -748,6 +748,7 @@ class _FloatingSettingsBoxState extends State<FloatingSettingsBox> {
                                         _connectionError = error.toString();
                                       }
                                       _isConnecting = false;
+                                      _disableCancel = false;
                                     });
                                   }
                                 }

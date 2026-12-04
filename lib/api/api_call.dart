@@ -582,11 +582,12 @@ class ApiCall {
       final urlNow = '$url?start=${_getCurrentDate()}';
 
       final response = await _dio.get(urlNow);
+      
       // await _saveApiResponse(response);
       if (response.statusCode == 200) {
         return response.data;
       } else {
-        throw Exception('Failed to load JSON from $url');
+        throw ApiException(response.statusCode, 'Failed to load JSON from $url');
       }
     } catch (e) {
       debugPrint('Error fetching JSON: $e');
