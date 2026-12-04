@@ -63,7 +63,7 @@ class MediaCacher {
       var path = '';
       switch (media.type) {
         case 'image':
-          path = await _cacheWebImage(media.id, media.link, null);
+          path = await _cacheWebMedia(media.id, media.link, 'images', null);
           if (path == '') break;
           downloadedLinks.add(
             MediaLink(
@@ -77,7 +77,7 @@ class MediaCacher {
           );
           break;
         case 'video':
-          path = await _cacheWebVideo(media.id, media.link, null);
+          path = await _cacheWebMedia(media.id, media.link, 'videos', null);
           if (path == '') break;
           downloadedLinks.add(
             MediaLink(
@@ -91,7 +91,7 @@ class MediaCacher {
           );
           break;
         case 'frame':
-          path = await _cacheWebFrame(media.id, media.link, null);
+          path = await _cacheWebMedia(media.id, media.link, 'frames', null);
           if (path == '') break;
           downloadedLinks.add(
             FrameLink(
@@ -189,6 +189,67 @@ class MediaCacher {
         _blobUrlCache.remove(key);
       }
       rethrow;
+    }
+  }
+
+  Future<String> _cacheWebMedia(
+    String id,
+    String url,
+    String storeString,
+    void Function(double progress)? onProgress,
+  ) async {
+    // Check if media exists
+    // If exists skip download part
+    if (await containsMediaWeb(storeString, id)) {
+      final bytes = await getMediaWeb(storeString, id);
+      if (bytes != null && bytes.isNotEmpty) {
+        return url;
+      }
+    }
+
+    int maxRetries = 3;
+    int attempt = 0;
+    Duration initialDelay = const Duration(seconds: 1); // seconds
+
+    while (true) {
+      attempt++;
+      try {
+        // Get media in bytes
+        final response = await Dio().get<List<int>>(
+          url,
+          options: Options(
+            responseType: ResponseType.bytes,
+          ), // Set the response type to `bytes`.
+        );
+
+        if (response.statusCode != 200 || response.data == null) {
+          throw Exception('[media_downloader.dart] Failed to download media');
+        }
+
+        final bytes = Uint8List.fromList(response.data!);
+
+        final db = await database;
+
+        final txn = db.transaction(storeString, idbModeReadWrite);
+        final store = txn.objectStore(storeString);
+
+        await store.put({'bytes': bytes}, id);
+
+        await txn.completed;
+
+        return url; // Return the media url for retrieval later
+      } catch (e) {
+        log('Error caching media: $e');
+        if (attempt >= maxRetries) {
+          log('Max retries reached. Giving up on caching media.');
+          return '';
+        } else {
+          final delay = initialDelay * (1 << (attempt - 1)); // Exponential backoff
+          log('Retrying in ${delay.inSeconds} seconds...');
+          await Future.delayed(delay);
+          continue; // Retry the download
+        }
+      }
     }
   }
 
