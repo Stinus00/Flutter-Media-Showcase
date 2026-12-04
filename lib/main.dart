@@ -586,6 +586,22 @@ class _VideoAppState extends State<VideoApp> with WidgetsBindingObserver {
     await WidgetsBinding.instance.endOfFrame;
     if (!mounted) return;
 
+    final systemData = await SystemDataLoginFile().readIds();
+    final mccAppId = systemData?.$1;
+    final systemId = systemData?.$2;
+
+    if( mccAppId == null || 
+        mccAppId.isEmpty || 
+        systemId == null || 
+        systemId.isEmpty
+    ) {
+      await _prepareMedia(startChangeChecks: startChangeChecks);
+      setState(() {
+        _preloadError = ApiException(600, 'No System ID found');
+      });
+      return;
+    }
+
     _downloadProgress.value = 'Starting Download...';
 
     final messenger = _scaffoldMessengerKey.currentState;
