@@ -212,14 +212,17 @@ class ApiCall {
     final data = jsonDecode(responseJson) as Map<String, dynamic>;
     final activeScheduleIds = _getActiveScheduleIds(
       data,
+      'slides',
       now: now ?? DateTime.now(),
     );
-    final activeScheduleFrameIds = _getActiveScheduleFrameIds(
+    final activeScheduleFrameIds = _getActiveScheduleIds(
       data,
+      'frames',
       now: now ?? DateTime.now(),
     );
-    final activeScheduleTickerIds = _getActiveScheduleTickerIds(
+    final activeScheduleTickerIds = _getActiveScheduleIds(
       data,
+      'tickers',
       now: now ?? DateTime.now(),
     );
 
@@ -383,9 +386,6 @@ class ApiCall {
     void Function(int completed, int total)? onProgress,
   }) async {
     final media = <dynamic>[];
-    final shuffleList = <dynamic>[];
-    final mainList = <dynamic>[];
-    final combinedList = <dynamic>[];
 
     try {
 
@@ -406,18 +406,61 @@ class ApiCall {
         'slides',
         now: now,
       );
+      final weekGroupSchedules = _getWeekGroupSchedules(
+        media,
+        mapJson,
+        'slides',
+        now: now,
+      );
+      final weekSystemSchedules = _getWeekSystemSchedules(
+        media, 
+        mapJson, 
+        'slides',
+        now: now
+      );
 
-      _getPlaylistData(media, shuffleList, mainList, 'slides');
+      final weekMainList = <dynamic>[];
+      final weekShuffleList = <dynamic>[];
+      final weekCombinedList = <dynamic>[];
+      
+      _getPlaylistData(
+        [...weekGroupSchedules, ...weekSystemSchedules],
+        weekShuffleList,
+        weekMainList,
+        'slides',
+      );
+
+      weekCombinedList
+        ..addAll(weekMainList)
+        ..addAll(weekShuffleList);
+
+      final distinctCombinedList = weekCombinedList.toSet().toList();
+
+      await _downloadMedia(await _convertMediaToMediaLink(distinctCombinedList), onProgress: onProgress);
+
+      final shuffleList = <dynamic>[];
+      final mainList = <dynamic>[];
+      final combinedList = <dynamic>[];
+
+      _getPlaylistData(
+        [...groupSchedules, ...systemSchedules], 
+        shuffleList, 
+        mainList, 
+        'slides'
+      );
       shuffleList.shuffle();
 
       combinedList
         ..addAll(mainList)
         ..addAll(shuffleList);
 
+      // final weekLinks = await _convertMediaToMediaLink(weekList);
+      // await _downloadMedia(weekLinks, onProgress: onProgress);
+
       final mediaLinks = await _convertMediaToMediaLink(combinedList);
       final downloadedMediaLinks = await _downloadMedia(
         mediaLinks,
-        onProgress: onProgress,
+        // onProgress: onProgress,
       );
       await _saveApiResponse(jsonString);
       _currentResponseJson = jsonString;
@@ -446,7 +489,6 @@ class ApiCall {
     void Function(int completed, int total)? onProgress,
   }) async {
     final frames = <dynamic>[];
-    final mainList = <dynamic>[];
     final mapJson = jsonDecode(jsonString) as Map<String, dynamic>;
     final playlists = mapJson['playlists']['frames'];
     _playlistsMapFrames.clear();
@@ -465,12 +507,44 @@ class ApiCall {
       now: now,
     );
 
-    _getPlaylistData(frames, List.empty(), mainList, 'frames');
+    final weekGroupSchedules = _getWeekGroupSchedules(
+      frames,
+      mapJson,
+      'frames',
+      now: now,
+    );
+    final weekSystemSchedules = _getWeekSystemSchedules(
+      frames, 
+      mapJson, 
+      'frames',
+      now: now
+    );
+
+    final weekMainList = <dynamic>[];
+    
+    _getPlaylistData(
+      [...weekGroupSchedules, ...weekSystemSchedules],
+      List.empty(),
+      weekMainList,
+      'frames',
+    );
+
+    final distinctWeekMainList = weekMainList.toSet().toList();
+
+    await _downloadFrames(await _convertFramesToFrameLinks(distinctWeekMainList), onProgress: onProgress);
+
+    final mainList = <dynamic>[];
+
+    _getPlaylistData(
+      frames, 
+      List.empty(), 
+      mainList, 
+      'frames'
+    );
 
     final frameLinks = await _convertFramesToFrameLinks(mainList);
     final downloadedFramesLinks = await _downloadFrames(
       frameLinks,
-      onProgress: onProgress,
     );
     _currentResponseJson = jsonString;
     _pendingResponseJson = null;
@@ -496,8 +570,6 @@ class ApiCall {
     void Function(int completed, int total)? onProgress,
   }) async {
     final tickers = <dynamic>[];
-    final mainList = <dynamic>[];
-    final secondaryList = <dynamic>[];
     final mapJson = jsonDecode(jsonString) as Map<String, dynamic>;
     final playlists = mapJson['playlists']['tickers'];
     _playlistsMapTickers.clear();
@@ -516,6 +588,40 @@ class ApiCall {
       now: now,
     );
 
+    final weekMainList = <dynamic>[];
+    final weekSecondaryList = <dynamic>[];
+
+    _getPlaylistData(tickers, weekSecondaryList, weekMainList, 'tickers');
+
+    final tickerLinksWeekMain = await convertTickersToTickerLinks(
+      weekMainList,
+      useSavedTickerStrings: useSavedTickerStrings,
+    );
+    final tickerLinksWeekSecondary = await convertTickersToTickerLinks(
+      weekSecondaryList,
+      useSavedTickerStrings: useSavedTickerStrings,
+    );
+
+    final distinctTickerLinksWeekMain = tickerLinksWeekMain.toSet().toList();
+    final distinctTickerLinksWeekSecondary = tickerLinksWeekSecondary.toSet().toList();
+
+    final tickerTotal = distinctTickerLinksWeekMain.length + distinctTickerLinksWeekSecondary.length;
+    onProgress?.call(0, tickerTotal);
+
+    await _downloadTickers(
+      distinctTickerLinksWeekMain,
+      onProgress: (completed, _) => 
+          onProgress?.call(completed, tickerTotal),
+    );
+    await _downloadTickers(
+      distinctTickerLinksWeekSecondary,
+      onProgress: (completed, _) =>
+          onProgress?.call(tickerLinksWeekMain.length + completed, tickerTotal),
+    );
+
+    final mainList = <dynamic>[];
+    final secondaryList = <dynamic>[];
+
     _getPlaylistData(tickers, secondaryList, mainList, 'tickers');
 
     final tickerLinksMain = await convertTickersToTickerLinks(
@@ -527,18 +633,11 @@ class ApiCall {
       useSavedTickerStrings: useSavedTickerStrings,
     );
 
-    final tickerTotal = tickerLinksMain.length + tickerLinksSecondary.length;
-    onProgress?.call(0, tickerTotal);
-
     final downloadedTickerLinksMain = await _downloadTickers(
       tickerLinksMain,
-      onProgress: (completed, _) => 
-          onProgress?.call(completed, tickerTotal),
     );
     final downloadedTickerLinksSecondary = await _downloadTickers(
       tickerLinksSecondary,
-      onProgress: (completed, _) =>
-          onProgress?.call(tickerLinksMain.length + completed, tickerTotal),
     );
 
     _currentResponseJson = jsonString;
@@ -633,6 +732,22 @@ class ApiCall {
     }).toList();
   }
 
+   // Get systemschedules for next week.
+  List<dynamic> _getWeekGroupSchedules(
+    List<dynamic> media,
+    Map<String, dynamic> data,
+    String type, {
+    DateTime? now,
+  }) {
+    final systemSchedules = data['group_schedules'] as Map<String, dynamic>;
+    final slides = systemSchedules[type] as List<dynamic>;
+
+    return slides.where((slide) {
+      return _occursDuringCurrentWeek(slide as Map<String, dynamic>, now: now);
+    }).toList();
+  }
+
+
   // Get the system schedules and return list
   List<dynamic> _getSystemSchedules(
     List<dynamic> media,
@@ -672,6 +787,21 @@ class ApiCall {
     }).toList();
   }
 
+  // Get systemschedules for next week.
+  List<dynamic> _getWeekSystemSchedules(
+    List<dynamic> media,
+    Map<String, dynamic> data,
+    String type, {
+    DateTime? now,
+  }) {
+    final systemSchedules = data['system_schedules'] as Map<String, dynamic>;
+    final slides = systemSchedules[type] as List<dynamic>;
+
+    return slides.where((slide) {
+      return _occursDuringCurrentWeek(slide as Map<String, dynamic>, now: now);
+    }).toList();
+  }
+
   @visibleForTesting
   Set<String> getActiveScheduleIds(Map<String, dynamic> data, DateTime? now) {
     final groupSchedules = _getActiveGroupSchedules(data, 'slides', now: now);
@@ -681,31 +811,12 @@ class ApiCall {
 
   // Get all schedule IDS Videos and Frames that are active at the current moment
   Set<String> _getActiveScheduleIds(
-    Map<String, dynamic> data, {
+    Map<String, dynamic> data, 
+    String type, {
     required DateTime now,
   }) {
-    final groupSchedules = _getActiveGroupSchedules(data, 'slides', now: now);
-    final systemSchedules = _getActiveSystemSchedules(data, 'slides', now: now);
-    return _scheduleIds(groupSchedules, systemSchedules);
-  }
-
-  // Get all schedule IDS Frames that are active at the current moment
-  Set<String> _getActiveScheduleFrameIds(
-    Map<String, dynamic> data, {
-    required DateTime now,
-  }) {
-    final groupSchedules = _getActiveGroupSchedules(data, 'frames', now: now);
-    final systemSchedules = _getActiveSystemSchedules(data, 'frames', now: now);
-    return _scheduleIds(groupSchedules, systemSchedules);
-  }
-
-  // Get all schedule IDS Tickers and Frames that are active at the current moment
-  Set<String> _getActiveScheduleTickerIds(
-    Map<String, dynamic> data, {
-      required DateTime now,
-  }) {
-    final groupSchedules = _getActiveGroupSchedules(data, 'tickers', now: now);
-    final systemSchedules = _getActiveSystemSchedules(data, 'tickers', now: now);
+    final groupSchedules = _getActiveGroupSchedules(data, type, now: now);
+    final systemSchedules = _getActiveSystemSchedules(data, type, now: now);
     return _scheduleIds(groupSchedules, systemSchedules);
   }
 
@@ -720,7 +831,7 @@ class ApiCall {
     };
   }
 
-  // Get media that will be shown right now.
+// Get media that will be shown right now.
   bool _createRRule(Map<String, dynamic> slide, {DateTime? now}) {
     final start = _parseApiDateTime(slide['start'] as String);
     final end = _parseApiDateTime(slide['end'] as String);
@@ -734,6 +845,65 @@ class ApiCall {
       return !currentTime.isBefore(start) && currentTime.isBefore(end);
     }
 
+    final rule = _parseRecurrenceRule(slide, start, recurrenceRule);
+    final startOfToday = DateTime(
+      currentTime.year,
+      currentTime.month,
+      currentTime.day,
+    );
+    final tomorrow = startOfToday.add(const Duration(days: 1));
+    final duration = end.difference(start);
+
+    return rule.between(startOfToday.subtract(duration), tomorrow).any((
+      occurrenceStart,
+    ) {
+      final occurrenceEnd = occurrenceStart.add(duration);
+      return !currentTime.isBefore(occurrenceStart) &&
+          currentTime.isBefore(occurrenceEnd);
+    });
+  }
+
+  // Downloads media for current week
+  // // Start is at start of week not at current date. Might change that.
+  bool _occursDuringCurrentWeek(
+    Map<String, dynamic> slide, {
+    DateTime? now,
+  }) {
+    final start = _parseApiDateTime(slide['start'] as String);
+    final end = _parseApiDateTime(slide['end'] as String);
+    if (!end.isAfter(start)) {
+      throw FormatException('Schedule end must be after start.');
+    }
+
+    final currentTime = now ?? DateTime.now();
+    final startOfWeek = DateTime(
+      currentTime.year,
+      currentTime.month,
+      currentTime.day - currentTime.weekday + 1,
+    );
+    final endOfWeek = startOfWeek.add(const Duration(days: 7));
+    final duration = end.difference(start);
+    final recurrenceRule = (slide['recurrence_rule'] as String?)?.trim();
+
+    if (recurrenceRule == null || recurrenceRule.isEmpty) {
+      return start.isBefore(endOfWeek) && end.isAfter(startOfWeek);
+    }
+
+    final rule = _parseRecurrenceRule(slide, start, recurrenceRule);
+    return rule.between(startOfWeek.subtract(duration), endOfWeek).any((
+      occurrenceStart,
+    ) {
+      final occurrenceEnd = occurrenceStart.add(duration);
+      return occurrenceStart.isBefore(endOfWeek) &&
+          occurrenceEnd.isAfter(startOfWeek);
+    });
+  }
+
+  RecurrenceRule _parseRecurrenceRule(
+    Map<String, dynamic> slide,
+    DateTime start,
+    String recurrenceRule,
+  ) {
     final exceptionDates = (slide['recurrence_exception'] as String? ?? '')
         .trim();
     final localExceptionDates = exceptionDates
@@ -752,23 +922,7 @@ class ApiCall {
         'Invalid recurrence rule for slide ${slide['id']}.',
       );
     }
-
-    // Add today
-    final startOfToday = DateTime(
-      currentTime.year,
-      currentTime.month,
-      currentTime.day,
-    );
-    final tomorrow = startOfToday.add(const Duration(days: 1));
-    final duration = end.difference(start);
-
-    return rule.between(startOfToday.subtract(duration), tomorrow).any((
-      occurrenceStart,
-    ) {
-      final occurrenceEnd = occurrenceStart.add(duration);
-      return !currentTime.isBefore(occurrenceStart) &&
-          currentTime.isBefore(occurrenceEnd);
-    });
+    return rule;
   }
 
   // Place playlists in dictionary for easier retrieval later
