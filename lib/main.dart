@@ -2081,6 +2081,13 @@ class _VideoAppState extends State<VideoApp> with WidgetsBindingObserver {
     if (state == AppLifecycleState.resumed) {
       // Restart the periodic timer.
       _startChangeChecks();
+
+      // Continue playing video
+      setState(() {
+        if(_controller != null && _controller!.value.isInitialized) {
+          _controller!.play();
+        }
+      });
     }
   }
 
