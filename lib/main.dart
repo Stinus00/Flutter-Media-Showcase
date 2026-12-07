@@ -1691,10 +1691,10 @@ class _VideoAppState extends State<VideoApp> with WidgetsBindingObserver {
   // // No connection (600) : Show error
   // // No content to show (0) : Show error
   Widget _buildScreenError(ScreenError screenError, double mediaHeight) {
-    return Container(
-      width: 500,
-      height: 500,
-      decoration: BoxDecoration(border: Border.all()),
+    return SizedBox(
+      width: 500/ mediaHeight * 1000,
+      height: 500 / mediaHeight * 1000,
+      // decoration: BoxDecoration(border: Border.all()),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
@@ -1704,24 +1704,16 @@ class _VideoAppState extends State<VideoApp> with WidgetsBindingObserver {
               children: [
                 Image.asset(
                   'assets/placeholder-logo.png',
-                  // width: 85,
+                  width: mediaHeight,
+                  // height: mediaHeight/4,
                 ),
-                // const Text( // Logo (REPLACE)
-                //   'BCM Logo',
-                //   style: TextStyle(
-                //     color: Color.fromARGB(255, 255, 98, 0),
-                //     fontWeight: FontWeight(1000),
-                //     fontSize: 50,
-                //   ),
-                //   textAlign: TextAlign.center,
-                // ),
                 Text( // Error message
                   // Message
                   '${screenError.message}',
                   style: TextStyle(
                     color: Color.fromARGB(255, 255, 98, 0),
                     fontWeight: FontWeight(1000),
-                    fontSize: 30,
+                    fontSize: mediaHeight / 20,
                   ),
                   textAlign: TextAlign.center,
                 ),
@@ -1732,7 +1724,7 @@ class _VideoAppState extends State<VideoApp> with WidgetsBindingObserver {
                   style: TextStyle(
                     color: Color.fromARGB(255, 255, 133, 57),
                     fontWeight: FontWeight(1000),
-                    fontSize: 20,
+                    fontSize: mediaHeight / 30,
                   ),
                   textAlign: TextAlign.center,
                 ),
@@ -1746,7 +1738,10 @@ class _VideoAppState extends State<VideoApp> with WidgetsBindingObserver {
                 padding: const EdgeInsets.all(12),
                 child: Text(
                   'Error ${screenError.statusCode}',
-                  style: const TextStyle(color: Colors.grey, fontSize: 20),
+                  style: TextStyle(
+                    color: Colors.grey, 
+                    fontSize: mediaHeight / 30
+                  ),
                 ),
               ),
             ),
