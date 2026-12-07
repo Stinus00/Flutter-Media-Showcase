@@ -1,5 +1,4 @@
 import 'dart:convert';
-import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:dio/dio.dart';
@@ -10,7 +9,6 @@ import 'package:flutter_video_test/api/api_call.dart';
 import 'package:flutter_video_test/main.dart';
 import 'package:flutter_video_test/widgets/activity_monitor.dart';
 import 'package:flutter_video_test/widgets/floating_settings_box.dart';
-import 'package:http_mock_adapter/http_mock_adapter.dart';
 
 class _SystemIdMockAdapter implements HttpClientAdapter {
   static const _validRequestPath =

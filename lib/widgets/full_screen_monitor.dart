@@ -17,9 +17,10 @@ class FullScreenMonitor {
       _canFullScreen = true;
     }
 
-    if(kIsWeb) {
-      _canFullScreen = true;
-    }
+    // UNCOMMENT THIS TO ACTIVATE FULLSCREEN BUTTON FOR WEB
+    // if(kIsWeb) {
+    //   _canFullScreen = true;
+    // }
   }
 
   void setFullScreen(bool fullscreen) {

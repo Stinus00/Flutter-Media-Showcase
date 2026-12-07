@@ -172,7 +172,7 @@ class _VideoAppState extends State<VideoApp> with WidgetsBindingObserver {
     _fullScreenButtonFocusNode.addListener(_handleButtonFocusChange);
     unawaited(WakelockPlus.enable());
     if (kIsWeb) {
-      _reloadTimer = Timer(const Duration(hours: 12), reloadPage);
+      _reloadTimer = Timer(const Duration(hours: 12), reloadPage); // 12 Hours
     }
 
     VideoPlayerMediaKit.ensureInitialized(

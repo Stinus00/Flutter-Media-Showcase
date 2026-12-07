@@ -69,7 +69,6 @@ class ApiCall {
       _dio.options.headers[Env.apiHeader] = Env.apiKey;
 
       final url = '${Env.apiUrl1}/$fullSystemId/${Env.apiUrl2}';
-      print(url);
       final response = await _dio.get(url);
       // await _saveApiResponse(response);
       if (response.statusCode == 200) {
