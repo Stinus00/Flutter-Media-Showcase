@@ -2,38 +2,81 @@ import 'dart:async';
 import 'dart:io';
 import 'dart:math' as math;
 
+import 'package:connectivity_plus/connectivity_plus.dart';
+import 'package:dio/dio.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
-import 'package:flutter_video_test/frame_link.dart';
-import 'package:flutter_video_test/media_cacher_stub.dart'
-    if (dart.library.js_interop) 'package:flutter_video_test/media_cacher.dart';
-import 'package:flutter_video_test/media_downloader.dart';
+import 'package:flutter/services.dart';
+import 'package:flutter_video_test/classes/errors.dart';
+import 'package:flutter_video_test/classes/frame_ticker_position.dart';
+import 'package:flutter_video_test/classes/system_data_login_file.dart';
+import 'package:flutter_video_test/widgets/activity_monitor.dart';
+import 'package:flutter_video_test/widgets/floating_settings_box.dart';
+import 'package:flutter_video_test/widgets/full_screen_monitor.dart';
 import 'package:video_player/video_player.dart';
+import 'package:video_player_media_kit/video_player_media_kit.dart';
 import 'package:wakelock_plus/wakelock_plus.dart';
 
-import 'media_link.dart';
-import 'api_call.dart';
-import 'page_reloader_stub.dart'
-    if (dart.library.js_interop) 'page_reloader.dart';
+import 'classes/media_link.dart';
+import 'classes/frame_link.dart';
+import 'classes/ticker_link.dart';
+import 'widgets/custom_ticker.dart';
 
-void main() => runApp(const VideoApp());
+import 'api/api_call.dart';
+import 'cache_download/page_reloader_stub.dart'
+    if (dart.library.js_interop) 'cache_download/page_reloader.dart';
+import 'cache_download/media_cacher_stub.dart'
+    if (dart.library.js_interop) 'cache_download/media_cacher.dart';
+
+void main() async {
+  WidgetsFlutterBinding.ensureInitialized();
+
+  runApp(const VideoApp());
+}
 
 class VideoApp extends StatefulWidget {
-  const VideoApp({super.key});
+  const VideoApp({
+    super.key,
+  });
 
   @override
   State<VideoApp> createState() => _VideoAppState();
 }
 
-class _VideoAppState extends State<VideoApp> {
+class _VideoAppState extends State<VideoApp> with WidgetsBindingObserver {
   final MediaCacher _mediaCacher = MediaCacher();
   final ApiCall _apiCall = ApiCall();
-  final MediaDownloader _mediaDownloader = MediaDownloader();
+  FullScreenMonitor fullScreenMonitor = FullScreenMonitor();
+
+  // Scaffold messenger for Snackbars
+  final GlobalKey<ScaffoldMessengerState> _scaffoldMessengerKey =
+      GlobalKey<ScaffoldMessengerState>();
+
+  // Focus nodes for TV
+  final FocusNode _nextPlaylistButtonFocusNode = FocusNode(
+    debugLabel: 'Refresh playlist button',
+  );
+  final FocusNode _settingsButtonFocusNode = FocusNode(
+    debugLabel: 'Settings button',
+  );
+  final FocusNode _fullScreenButtonFocusNode = FocusNode(
+    debugLabel: 'Full Screen button',
+  );
+
+  // Lists.
   List<MediaLink> _mediaLinks = [];
   List<FrameLink> _frameLinks = [];
+  List<TickerLink> _tickerLinksMain = [];
+  List<TickerLink> _tickerLinksSecondary = [];
+  List<String> tickerMain = []; // String with all ticker titles
+  List<String> tickerSecondary = [];
+  final Map<int, GlobalKey> _tickerKeys = {};
 
-  // Testing
-  bool _initialPlaylistActive = true;
+  GlobalKey _tickerKeyFor(int index) =>
+      _tickerKeys.putIfAbsent(index, GlobalKey.new);
+
+  // Download progress
+  final ValueNotifier<String> _downloadProgress = ValueNotifier('Starting Download...');
 
   // Media Paths
   String? _imagePath;
@@ -50,19 +93,31 @@ class _VideoAppState extends State<VideoApp> {
   // Errors
   String? _imageError;
   String? _videoError;
-  String? _preloadError;
+  ApiException? _preloadError;
+  ApiException? _criticalErrorHandlingScheduledFor;
+  ApiException? _criticalErrorHandledFor;
 
   // Global booleans
   bool _isChangingVideo = false;
   bool _isSkippingMedia = false;
   bool _isPreparingMedia = true;
-  bool _changingPlaylist = false;
+  bool _showButtons = true;
+  bool _showSettings = false;
+  bool _isNextPlaylistButtonHovered = false;
+  bool _isSettingsButtonHovered = false;
+  bool _isFullScreenButtonHovered = false;
+
+  // Indices
   int _currentLinkIndex = 0;
   int _currentLinkIndexFrame = 0;
+  int? _videoErrorIndex;
   FrameLink? _frameErrorPending;
+
   // Check API timers
   Timer? _scheduleCheckTimer;
   Timer? _payloadCheckTimer;
+  Timer? _tickerCheckTimer;
+
   // Check API booleans
   bool _checkSchedule = false;
   bool _checkPayload = false;
@@ -76,41 +131,153 @@ class _VideoAppState extends State<VideoApp> {
   double? y2;
   String? creationType;
 
+  // Ticker coordinates
+  List<FrameTickerPosition> frameTickerPositions = [];
+
+  // Check internet connection
+  StreamSubscription<List<ConnectivityResult>>? _connectivitySubscription;
+  bool? _hasNetworkConnection;
+  int _connectivityRevision = 0;
+
+  // Getters for media and frames
   MediaLink? get _currentMedia =>
       _mediaLinks.isEmpty ? null : _mediaLinks[_currentLinkIndex];
   FrameLink? get _currentMediaFrame =>
       _frameLinks.isEmpty ? null : _frameLinks[_currentLinkIndexFrame];
 
+  // Initialize program
+  // // Check if can full screen
+  // // Add listeners to focus node buttons
+  // // Start wakelockplus so screen doesn't sleep while program is open
+  // // If on web start timer to reload page every 12 hours
+  // // Initialize mediakit on linux
+  // // Start checks for internet
+  // // Start initial prepare media
   @override
   void initState() {
+    // Check if can full screen
+    fullScreenMonitor.init();
+
+    // Hide system UI (mostly for android, ios)
+    SystemChrome.setEnabledSystemUIMode(SystemUiMode.immersiveSticky);
+
+    // Enable fullscreen
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if(!kIsWeb) fullScreenMonitor.setFullScreen(true);
+    });
+
     super.initState();
+    _nextPlaylistButtonFocusNode.addListener(_handleButtonFocusChange);
+    _settingsButtonFocusNode.addListener(_handleButtonFocusChange);
+    _fullScreenButtonFocusNode.addListener(_handleButtonFocusChange);
     unawaited(WakelockPlus.enable());
     if (kIsWeb) {
-      _reloadTimer = Timer(const Duration(hours: 12), reloadPage);
+      _reloadTimer = Timer(const Duration(hours: 12), reloadPage); // 12 Hours
     }
-    unawaited(_prepareMedia(startChangeChecks: true));
+
+    VideoPlayerMediaKit.ensureInitialized(
+      linux: true
+    );
+
+    _connectivitySubscription = Connectivity().onConnectivityChanged.listen(
+      _updateConnectivity,
+      onError: (Object error, StackTrace stackTrace) {
+        FlutterError.reportError(
+          FlutterErrorDetails(
+            exception: error,
+            stack: stackTrace,
+            library: 'connectivity monitoring',
+          ),
+        );
+      },
+    );
+    unawaited(_checkConnectivity());
+    unawaited(_getInitialDownloadProgress(startChangeChecks: true));
+    // unawaited(_prepareMedia(startChangeChecks: true));
   }
 
-  // Start Next Playlist
-  Future<void> _startNextPlaylist() async {
-    _currentLinkIndex = 0;
-    _prepareMedia();
-    _initialPlaylistActive = !_initialPlaylistActive;
-    _changingPlaylist = false;
+  void _handleButtonFocusChange() {
+    if (mounted) setState(() {});
   }
 
-  // Download the media given and initialize the first media.
-  Future<void> _prepareMedia({bool startChangeChecks = false}) async {
+  // Check if connected to the internet
+  Future<void> _checkConnectivity() async {
+    final revision = _connectivityRevision;
     try {
-      if (_mediaLinks.isEmpty) {
-        _mediaLinks = await _apiCall.getMediaFromApi();
+      final connectivityResult = await Connectivity().checkConnectivity();
+      if (revision == _connectivityRevision) {
+        _updateConnectivity(connectivityResult);
       }
-      final frameLinks = await _apiCall.getFrameLinksFromApi();
-      _frameLinks = kIsWeb == true
-          ? List.of(frameLinks)
-          : List<FrameLink>.from(
-              await _mediaDownloader.downloadAllMedia(links: frameLinks),
-            );
+    } catch (error, stackTrace) {
+      FlutterError.reportError(
+        FlutterErrorDetails(
+          exception: error,
+          stack: stackTrace,
+          library: 'connectivity check',
+        ),
+      );
+    }
+  }
+
+  // Update when connected to internet.
+  void _updateConnectivity(List<ConnectivityResult> connectivityResult) {
+    _connectivityRevision++;
+    final hasConnection = connectivityResult.any(
+      (result) => result != ConnectivityResult.none,
+    );
+    if (!mounted || _hasNetworkConnection == hasConnection) return;
+    setState(() {
+      _hasNetworkConnection = hasConnection;
+    });
+  }
+
+  // Prepare media to be shown on screen 
+  // // Download the media given and initialize the first media.
+  // // Store UUID if there is none (!!! currently unused !!!)
+  Future<void> _prepareMedia({
+    bool startChangeChecks = false,
+    void Function(String phase, int completed, int total)? onDownloadProgress,
+  }) async {
+    if (mounted) {
+      setState(() {
+        _isPreparingMedia = true;
+        _preloadError = null;
+        _criticalErrorHandledFor = null;
+      });
+    }
+
+    try {
+      await SystemDataLoginFile().storeUuid();
+
+      // Get all media (images and videos) from the API
+      if (_mediaLinks.isEmpty) {
+        _mediaLinks = await _apiCall.getMediaFromApi(
+          onProgress: (completed, total) =>
+              onDownloadProgress?.call('media', completed, total),
+        );
+      }
+      // Get all frames from the API
+      if (_frameLinks.isEmpty) {
+        _frameLinks = await _apiCall.getFrameLinksFromApi(
+          onProgress: (completed, total) =>
+              onDownloadProgress?.call('frames', completed, total),
+        );
+      }
+
+      // Get all tickers from the API and divide them into 2 lists
+      List<TickerLink> tickerLinksOne = [];
+      List<TickerLink> tickerLinksTwo = [];
+
+      if (_tickerLinksMain.isEmpty) {
+        (tickerLinksOne, tickerLinksTwo) = await _apiCall.getTickerLinksFromApi(
+          onProgress: (completed, total) =>
+              onDownloadProgress?.call('tickers', completed, total),
+        );
+      }
+      _tickerLinksMain = tickerLinksOne;
+      _tickerLinksSecondary = tickerLinksTwo;
+
+      _updateTickers();
 
       _isPreparingMedia = false;
       if (mounted) setState(() {});
@@ -119,36 +286,375 @@ class _VideoAppState extends State<VideoApp> {
       if (startChangeChecks) {
         _startChangeChecks();
       }
-    } catch (error) {
+    } on DioException catch (error) {
       if (!mounted) return;
+      if (startChangeChecks) {
+        _startChangeChecks();
+      }
+      // If error is an internet error and not on web:
+      // // Initialize saved API data
+      // // Initialize saved media
+      // // Initialize saved frames
+      // // Initialize custom tickers
+
+      // // Send 480 "No Connection" error to show if there's no saved media.
+      if (!kIsWeb && error.type == DioExceptionType.connectionError) {
+        final cached = await _apiCall.loadSavedApiMedia();
+        if (cached.media.isNotEmpty) {
+          _mediaLinks = cached.media;
+          _frameLinks = cached.frames;
+          List<TickerLink> tickerLinksOne = [];
+          List<TickerLink> tickerLinksTwo = [];
+
+          (tickerLinksOne, tickerLinksTwo) = cached.tickers;
+
+          _tickerLinksMain = tickerLinksOne;
+          _tickerLinksSecondary = tickerLinksTwo;
+          tickerMain = tickerLinksOne
+              .expand((ticker) => ticker.tickerStrings)
+              .toList();
+          _isPreparingMedia = false;
+          _preloadError = null;
+          if (mounted) setState(() {});
+          await _initializeMedia();
+          await _initializeFrame();
+          return;
+        }
+      } else if (error.type == DioExceptionType.connectionError) {
+        _preloadError = ApiException(480, 'No internet connection');
+      }
+
       setState(() {
         _isPreparingMedia = false;
-        _preloadError = error.toString();
+        _preloadError = ApiException(
+          error.response?.statusCode,
+          error.response?.statusMessage,
+        );
       });
+    } on ApiException catch (error) {
+      debugPrint('Error found: $error');
+      if (mounted) {
+        setState(() {
+          _isPreparingMedia = false;
+          _preloadError = error;
+        });
+      }
+    } catch (error) {
+      debugPrint('Error found: $error');
+      if (mounted) {
+        setState(() {
+          _isPreparingMedia = false;
+          _preloadError = ApiException(0, error.toString());
+        });
+      }
     }
   }
 
   // Start timers
   // // 1 minute for checking if schedules changed
   // // 15 minutes for checking if api changed
+  // // 10 minutes for checking if ticker sources have changed media
   void _startChangeChecks() {
-    _scheduleCheckTimer ??= Timer.periodic(const Duration(minutes: 1), (_) {
-      _checkSchedule = true;
+    _scheduleCheckTimer?.cancel();
+    _payloadCheckTimer?.cancel();
+    _tickerCheckTimer?.cancel();
+
+    _scheduleCheckTimer = Timer.periodic(const Duration(minutes: 1), (_) async { // 1 minute
+      // Check if schedules have changed
       if (_mediaLinks.isEmpty) {
-        unawaited(_checkForMediaChanges());
+        setState(() {
+          _preloadError = null;
+        });
+
+        await _checkForMediaChanges();
+        // await _getDownloadProgress();
+
+        // unawaited(_checkForMediaChanges());
+      } else {
+        setState(() {
+          _checkSchedule = true;
+        });
       }
     });
-    _payloadCheckTimer ??= Timer.periodic(const Duration(minutes: 15), (_) {
-      _checkPayload = true;
-      if (_mediaLinks.isEmpty) {
-        unawaited(_checkForMediaChanges());
+    _payloadCheckTimer = Timer.periodic(const Duration(minutes: 15), (_) async { // 15 minutes
+      // Check if API callback has changed
+      if (_hasNetworkConnection == true) {
+        if (_mediaLinks.isEmpty) {
+          setState(() {
+            _preloadError = null;
+          });
+
+          await _getDownloadProgress(checkPayload: true);
+        } else {
+          setState(() {
+            _checkPayload = true;
+          });
+        }
+      }
+    });
+    _tickerCheckTimer = Timer.periodic(const Duration(minutes: 10), (_) async { // 10 minutes
+      // Check if tickersources have changed
+      if (_hasNetworkConnection == true) {
+        final updatedTickerLinks = await _apiCall
+            .rebuildTickersForCurrentSchedules(now: DateTime.now());
+
+        List<TickerLink> tickerLinksOne = [];
+        List<TickerLink> tickerLinksTwo = [];
+
+        (tickerLinksOne, tickerLinksTwo) = updatedTickerLinks;
+
+        if (!mounted) return;
+        if(listEquals(tickerLinksOne, _tickerLinksMain) && listEquals(tickerLinksTwo, _tickerLinksSecondary)) return;
+        setState(() {
+          _tickerLinksMain = tickerLinksOne;
+          _tickerLinksSecondary = tickerLinksTwo;
+          _updateTickers();
+        });
       }
     });
   }
 
+  // Disconnect program from current systemID
+  // // Delete all downloaded media
+  // // Cancel all timers
+  // // Empty all lists
+  // // Set indices back to 0
+  // // Set all frame coordinates to null
+  // // Set preload error to No System Found.
+  Future<void> _onDisconnect() async {
+    await _apiCall.fullyDeleteStoredMedia();
+
+    _scheduleCheckTimer?.cancel();
+    _payloadCheckTimer?.cancel();
+    _tickerCheckTimer?.cancel();
+
+    _scheduleCheckTimer = null;
+    _payloadCheckTimer = null;
+    _tickerCheckTimer = null;
+
+    _imageTimer?.cancel();
+    _frameTimer?.cancel();
+    _controller?.dispose();
+
+    setState(() {
+      _mediaLinks = [];
+      _frameLinks = [];
+      _tickerLinksMain = [];
+      _tickerLinksSecondary = [];
+      tickerMain = [];
+      tickerSecondary = [];
+
+      frameTickerPositions = [];
+
+      _currentLinkIndex = 0;
+      _currentLinkIndexFrame = 0;
+
+      x1 = null;
+      x2 = null;
+      y1 = null;
+      y2 = null;
+      creationType = null;
+    });
+
+    _preloadError = ApiException(600, 'No System ID found');
+  }
+
+  // Runs when a critical error happens
+  // // Cancel all timers
+  // // Empty all lists
+  // // Set indices back to 0
+  // // Set all frame coordinates to null
+  Future<void> _onCriticalError() async {
+    if (!mounted) return;
+
+    _scheduleCheckTimer?.cancel();
+    _payloadCheckTimer?.cancel();
+    _tickerCheckTimer?.cancel();
+
+    _scheduleCheckTimer = null;
+    _payloadCheckTimer = null;
+    _tickerCheckTimer = null;
+
+    _imageTimer?.cancel();
+    _frameTimer?.cancel();
+    _controller?.dispose();
+
+    setState(() {
+      _mediaLinks = [];
+      _frameLinks = [];
+      _tickerLinksMain = [];
+      _tickerLinksSecondary = [];
+      tickerMain = [];
+      tickerSecondary = [];
+
+      frameTickerPositions = [];
+
+      _currentLinkIndex = 0;
+      _currentLinkIndexFrame = 0;
+
+      x1 = null;
+      x2 = null;
+      y1 = null;
+      y2 = null;
+      creationType = null;
+    });
+  }
+
+  // Schedule critical error so program doesn't continue running when error happesn
+  // // Is called when gotten 404 or 403 from API
+  void _scheduleCriticalErrorHandling(ApiException error) {
+    if (identical(error, _criticalErrorHandlingScheduledFor) ||
+        identical(error, _criticalErrorHandledFor)) {
+      return;
+    }
+
+    _criticalErrorHandlingScheduledFor = error;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (identical(_criticalErrorHandlingScheduledFor, error)) {
+        _criticalErrorHandlingScheduledFor = null;
+      }
+      if (!mounted || !identical(_preloadError, error)) return;
+
+      _criticalErrorHandledFor = error;
+      unawaited(_onCriticalError());
+    });
+  }
+
+  // Get the download progress to display on screen.
+  // // Check for media changes based on checkPayload
+  // // If download started show snackbar 'Starting Download'
+  // // While download is happening show snackbar with progress 
+  // //   (i.e. Downloading media 5/7)
+  // // When download finished show green snackbar 'Completed!'
+  Future<void> _getDownloadProgress({
+    bool checkPayload = false,
+  }) async {
+    _downloadProgress.value = 'Starting Download...';
+
+    ScaffoldMessengerState? messenger;
+
+    await _checkForMediaChanges(
+      checkPayload: checkPayload,
+      onDownloadStarted: () {
+        messenger = _scaffoldMessengerKey.currentState;
+        if (messenger == null) {
+          throw StateError('ScaffoldMessenger is not available');
+        }
+        messenger!.showSnackBar(
+          SnackBar(
+            content: ValueListenableBuilder<String>(
+              valueListenable: _downloadProgress,
+              builder: (context, progress, _) => Text(progress),
+            ),
+            duration: const Duration(days: 1),
+          ),
+        );
+      },
+      onDownloadProgress: (phase, completed, total) {
+        if (mounted) {
+          _downloadProgress.value =
+              'Downloading $phase: $completed/$total';
+        }
+      }
+    );
+
+    final activeMessenger = messenger;
+    if (mounted && activeMessenger != null) {
+      activeMessenger.hideCurrentSnackBar();
+      await activeMessenger
+        .showSnackBar(
+          const SnackBar(
+            content: Text('Completed!'),
+            backgroundColor: Colors.green,
+            
+            duration: Duration(seconds: 3),
+          ),
+        )
+        .closed;
+    }
+  }
+
+  // Show initial download progress on screen
+  // // Check for media changes based on checkPayload
+  // // If download started show snackbar 'Starting Download'
+  // // While download is happening show snackbar with progress 
+  // //   (i.e. Downloading media 5/7)
+  // // When download finished show green snackbar 'Completed!'
+  Future<void> _getInitialDownloadProgress({
+    bool startChangeChecks = false,
+  }) async {
+    await WidgetsBinding.instance.endOfFrame;
+    if (!mounted) return;
+
+    final systemData = await SystemDataLoginFile().readIds();
+    final mccAppId = systemData?.$1;
+    final systemId = systemData?.$2;
+
+    if( mccAppId == null || 
+        mccAppId.isEmpty || 
+        systemId == null || 
+        systemId.isEmpty
+    ) {
+      await _prepareMedia(startChangeChecks: startChangeChecks);
+      setState(() {
+        _preloadError = ApiException(600, 'No System ID found');
+      });
+      return;
+    }
+
+    _downloadProgress.value = 'Starting Download...';
+
+    final messenger = _scaffoldMessengerKey.currentState;
+    if (messenger == null) {
+      throw StateError('ScaffoldMessenger is not available');
+    }
+
+    messenger.showSnackBar(
+      SnackBar(
+        content: ValueListenableBuilder<String>(
+          valueListenable: _downloadProgress,
+          builder: (context, progress, _) => Text(progress),
+        ),
+        duration: const Duration(days: 1),
+      ),
+    );
+
+    await _prepareMedia(
+      startChangeChecks: startChangeChecks,
+      onDownloadProgress: (
+        phase,
+        completed,
+        total,
+      ) {
+        // if (mounted) {
+          _downloadProgress.value =
+              'Downloading $phase: $completed/$total';
+        // }
+      }
+    );
+
+    if(mounted) {
+      messenger.hideCurrentSnackBar();
+    }
+    await messenger
+      .showSnackBar(
+        const SnackBar(
+          content: Text('Completed!'),
+          backgroundColor: Colors.green,
+          
+          duration: Duration(seconds: 3),
+        ),
+      )
+      .closed;
+  }
+
   // Check if there's any changes in api or schedules
-  // Clear everything if there are changes.
-  Future<void> _checkForMediaChanges({bool checkPayload = false}) async {
+  // Rebuild everything if there are changes.
+  Future<void> _checkForMediaChanges({
+    bool checkPayload = false,
+    void Function()? onDownloadStarted,
+    void Function(String phase, int completed, int total)? onDownloadProgress,
+  }) async {
     if (_isPreparingMedia) return;
     if (_isCheckingForChanges) {
       _payloadCheckQueued = _payloadCheckQueued || checkPayload;
@@ -156,19 +662,33 @@ class _VideoAppState extends State<VideoApp> {
     }
     _isCheckingForChanges = true;
     try {
-      final payloadChanged = checkPayload
+      final payloadChanged =
+          checkPayload ==
+              true // Check if callback has changed
           ? await _apiCall.hasPayloadChanged()
           : false;
-      final schedulesChanged = _apiCall.haveSchedulesChanged();
+      final schedulesChanged = _apiCall
+          .haveSchedulesChanged(); // Check if changes in schedule
       if (!payloadChanged && !schedulesChanged) {
         await _apiCall.cleanupStoredMedia();
         return;
       }
 
-      final updatedMediaLinks = await _apiCall
-          .rebuildMediaForCurrentSchedules();
-      final updatedFrameLinks = await _apiCall
-          .rebuildFramesForCurrentSchedules();
+      onDownloadStarted?.call();
+
+      // Rebuild all media
+    final updatedMediaLinks = await _apiCall
+        .rebuildMediaForCurrentSchedules(onProgress: (completed, total) =>
+            onDownloadProgress?.call('media', completed, total),);
+    final updatedFrameLinks = await _apiCall
+        .rebuildFramesForCurrentSchedules(onProgress: (completed, total) =>
+            onDownloadProgress?.call('frames', completed, total),);
+    final updatedTickerLinks = await _apiCall
+        .rebuildTickersForCurrentSchedules(onProgress: (completed, total) =>
+            onDownloadProgress?.call('tickers', completed, total),
+            useSavedTickerStrings: !_hasNetworkConnection!);
+
+      // Clear everything for future use
       _isChangingVideo = true;
       _imageTimer?.cancel();
       _imageTimer = null;
@@ -188,6 +708,16 @@ class _VideoAppState extends State<VideoApp> {
       _mediaLinks = updatedMediaLinks;
       _frameLinks = updatedFrameLinks;
 
+      List<TickerLink> tickerLinksOne = [];
+      List<TickerLink> tickerLinksTwo = [];
+
+      (tickerLinksOne, tickerLinksTwo) = updatedTickerLinks;
+
+      _tickerLinksMain = tickerLinksOne;
+      _tickerLinksSecondary = tickerLinksTwo;
+
+      _updateTickers();
+
       await _initializeMedia();
       await _initializeFrame();
 
@@ -200,13 +730,37 @@ class _VideoAppState extends State<VideoApp> {
       }
     } catch (error) {
       debugPrint('Error checking for media changes: $error');
+      if (error is DioException) {
+        _preloadError = ApiException(
+          error.response?.statusCode,
+          error.response?.statusMessage,
+        );
+      }
     } finally {
       _isChangingVideo = false;
       _isCheckingForChanges = false;
       if (_payloadCheckQueued && mounted) {
         _payloadCheckQueued = false;
-        unawaited(_checkForMediaChanges(checkPayload: true));
+        await _checkForMediaChanges(
+          checkPayload: true,
+          onDownloadStarted: onDownloadStarted,
+          onDownloadProgress: onDownloadProgress,
+        );
       }
+    }
+  }
+
+  // Check for pending media changes after every video/image
+  Future<void> _checkPendingMediaChanges() async {
+    if (_checkSchedule) {
+      _checkSchedule = false;
+      // await _getDownloadProgress();
+      await _checkForMediaChanges();
+    }
+    if (_checkPayload) {
+      _checkPayload = false;
+      await _getDownloadProgress(checkPayload: true);
+      // await _checkForMediaChanges(checkPayload: true);
     }
   }
 
@@ -261,6 +815,7 @@ class _VideoAppState extends State<VideoApp> {
       } catch (error) {
         if (!mounted) return;
         setState(() {
+          _videoErrorIndex = _currentLinkIndex;
           _videoError = "$error\nid: ${media.id}\ntype: ${media.type}";
         });
         return;
@@ -282,6 +837,7 @@ class _VideoAppState extends State<VideoApp> {
       await controller.dispose();
       if (!mounted) return;
       setState(() {
+        _videoErrorIndex = _currentLinkIndex;
         _videoError =
             "$error\nid: ${media.link}\ntype: ${media.type}\ncontroller: ${controller?.value}";
       });
@@ -289,6 +845,9 @@ class _VideoAppState extends State<VideoApp> {
     }
   }
 
+  // Show frame
+  // Update frame coordinates
+  // Start frame timer 
   Future<void> _initializeFrame() async {
     final mediaFrame = _currentMediaFrame;
     _frameErrorPending = null;
@@ -307,12 +866,28 @@ class _VideoAppState extends State<VideoApp> {
     return;
   }
 
+  // Update x1, y1, x2 and y2
+  // Update creationType
+  // Update frameTickerPositions
   void _updateFrameCoordinates(FrameLink? frame) {
     x1 = frame?.x1;
     y1 = frame?.y1;
     x2 = frame?.x2;
     y2 = frame?.y2;
     creationType = frame?.creationType;
+    frameTickerPositions = frame?.frameTickerPositions ?? [];
+  }
+
+  // Rebuild tickerMain and tickerSecondary
+  void _updateTickers() {
+    tickerMain = [];
+    for (final ticker in _tickerLinksMain) {
+      tickerMain += ticker.tickerStrings;
+    }
+    tickerSecondary = [];
+    for (final ticker in _tickerLinksSecondary) {
+      tickerSecondary += ticker.tickerStrings;
+    }
   }
 
   // Handle video state changes
@@ -329,7 +904,7 @@ class _VideoAppState extends State<VideoApp> {
   }
 
   // Start timer for image
-  // Cancel any existing timer
+  // Cancel any existing image timer
   void _startImageTimer(MediaLink media) {
     _imageTimer?.cancel();
     _imageTimer = Timer(
@@ -338,6 +913,8 @@ class _VideoAppState extends State<VideoApp> {
     );
   }
 
+  // Start timer for frame
+  // Cancel any existing frame timer
   void _startFrameTimer(FrameLink mediaFrame) {
     _frameTimer?.cancel();
     _frameTimer = Timer(
@@ -346,6 +923,7 @@ class _VideoAppState extends State<VideoApp> {
     );
   }
 
+  // Skip media if something goes wrong
   void _skipMedia() {
     if (_isSkippingMedia || (_videoError == null && _imageError == null)) {
       return;
@@ -355,6 +933,10 @@ class _VideoAppState extends State<VideoApp> {
     scheduleMicrotask(() => unawaited(_skipFailedMedia()));
   }
 
+  // Stop program if medialinks is empty and skipped failed media.
+  // Get failed media index and print the error code
+  // Remove failed media from list so it can't be called again
+  // Play next media
   Future<void> _skipFailedMedia() async {
     try {
       if (mounted && _mediaLinks.isEmpty) {
@@ -369,6 +951,7 @@ class _VideoAppState extends State<VideoApp> {
         _currentLinkIndex = 0;
         _imageError = null;
         _videoError = null;
+        _videoErrorIndex = null;
         _imagePath = null;
         _videoPath = null;
         _isChangingVideo = false;
@@ -380,11 +963,16 @@ class _VideoAppState extends State<VideoApp> {
           _mediaLinks.isNotEmpty &&
           (_videoError != null || _imageError != null)) {
         final failedIndex =
-            _currentLinkIndex < 0 || _currentLinkIndex >= _mediaLinks.length
+            _videoErrorIndex != null &&
+                _videoErrorIndex! >= 0 &&
+                _videoErrorIndex! < _mediaLinks.length
+            ? _videoErrorIndex!
+            : _currentLinkIndex < 0 || _currentLinkIndex >= _mediaLinks.length
             ? 0
             : _currentLinkIndex;
         final failedMedia = _mediaLinks.removeAt(failedIndex);
         debugPrint('Skipping media ${failedMedia.link} after load error');
+        _videoErrorIndex = null;
 
         _imageTimer?.cancel();
         _imageTimer = null;
@@ -407,8 +995,7 @@ class _VideoAppState extends State<VideoApp> {
           return;
         }
 
-        _currentLinkIndex =
-            (failedIndex - 1 + _mediaLinks.length) % _mediaLinks.length;
+        _currentLinkIndex = (failedIndex - 1) % _mediaLinks.length;
         await _playNextMedia();
       }
     } finally {
@@ -416,8 +1003,24 @@ class _VideoAppState extends State<VideoApp> {
     }
   }
 
+  // Schedule skipFrame
+  void _handleFrameError(FrameLink frame, Object error) {
+    if (!identical(_currentMediaFrame, frame) ||
+        identical(_frameErrorPending, frame)) {
+      return;
+    }
+
+    _frameErrorPending = frame;
+    debugPrint('Skipping frame ${frame.link} after load error: $error');
+    scheduleMicrotask(() {
+      if (mounted && identical(_currentMediaFrame, frame)) {
+        _skipFrame();
+      }
+    });
+  }
+
   // Skip current media because of error
-  // // Remove media from list
+  // // Remove failed frame from list
   void _skipFrame() {
     if (_frameLinks.isEmpty) return;
     _frameTimer?.cancel();
@@ -433,21 +1036,6 @@ class _VideoAppState extends State<VideoApp> {
     _currentLinkIndexFrame =
         (_currentLinkIndexFrame - 1 + _frameLinks.length) % _frameLinks.length;
     unawaited(_playNextFrame());
-  }
-
-  void _handleFrameError(FrameLink frame, Object error) {
-    if (!identical(_currentMediaFrame, frame) ||
-        identical(_frameErrorPending, frame)) {
-      return;
-    }
-
-    _frameErrorPending = frame;
-    debugPrint('Skipping frame ${frame.link} after load error: $error');
-    scheduleMicrotask(() {
-      if (mounted && identical(_currentMediaFrame, frame)) {
-        _skipFrame();
-      }
-    });
   }
 
   // Play next media.
@@ -502,6 +1090,7 @@ class _VideoAppState extends State<VideoApp> {
       nextController = null;
       if (!mounted) return;
       setState(() {
+        _videoErrorIndex = nextIndex;
         _videoError = '$error\nid: ${media.link}\ntype: ${media.type}';
         _isChangingVideo = false;
       });
@@ -522,16 +1111,19 @@ class _VideoAppState extends State<VideoApp> {
     _currentLinkIndex = nextIndex;
     _videoPath = nextVideoPath;
     _videoError = null;
+    _videoErrorIndex = null;
     _imageError = null;
     _imagePath = null;
-    _isChangingVideo = false;
     setState(() {});
 
     await controller?.dispose();
     controller = null;
     await _evictActiveImage();
     await _checkPendingMediaChanges();
-    _handleVideoState();
+    _isChangingVideo = false;
+    if (mounted) {
+      _handleVideoState();
+    }
   }
 
   // Play next image.
@@ -589,10 +1181,6 @@ class _VideoAppState extends State<VideoApp> {
     _isChangingVideo = false;
 
     await _checkPendingMediaChanges();
-    if (_changingPlaylist) {
-      unawaited(_startNextPlaylist());
-      return;
-    }
     if (!identical(_currentMedia, media)) return;
     setState(() {});
 
@@ -601,17 +1189,10 @@ class _VideoAppState extends State<VideoApp> {
     }
   }
 
-  Future<void> _checkPendingMediaChanges() async {
-    if (_checkSchedule) {
-      _checkSchedule = false;
-      await _checkForMediaChanges();
-    }
-    if (_checkPayload) {
-      _checkPayload = false;
-      await _checkForMediaChanges(checkPayload: true);
-    }
-  }
-
+  // Play next frame.
+  // // Cancel current frame timer
+  // // Set frame index to next frame index
+  // // Initialize frame
   Future<void> _playNextFrame() async {
     if (_frameLinks.isEmpty) return;
 
@@ -637,7 +1218,8 @@ class _VideoAppState extends State<VideoApp> {
   @override
   Widget build(BuildContext context) {
     return MaterialApp(
-      title: 'Video Demo',
+      scaffoldMessengerKey: _scaffoldMessengerKey,
+      title: 'BCM Media Player Demo',
       theme: ThemeData(scaffoldBackgroundColor: Colors.black),
       home: Scaffold(
         body: LayoutBuilder(
@@ -649,41 +1231,228 @@ class _VideoAppState extends State<VideoApp> {
               constraints.maxHeight / canvasHeight,
             );
 
-            return Stack(
-              alignment: Alignment.center,
-              children: [
-                if (x1 != null)
-                  Center(
-                    child: SizedBox(
-                      width: canvasWidth * scale,
-                      height: canvasHeight * scale,
+            // Activity Monitor:
+            // // Checks if any activity occured
+            // // (Mouse movement; tap; up, down, left, right)
+            return ActivityMonitor(
+              nextPlaylistButtonFocusNode: _nextPlaylistButtonFocusNode,
+              settingsButtonFocusNode: _settingsButtonFocusNode,
+              fullScreenButtonFocusNode: _fullScreenButtonFocusNode,
+              isSettingsOpen: _showSettings,
+              closeFullScreen: () => fullScreenMonitor.setFullScreen(false),
+              onVisibilityChanged: (visible) {
+                if (_showButtons == visible) return;
+                setState(() {
+                  _showButtons = visible;
+                });
+              },
+              child: Stack(
+                alignment: Alignment.center,
+                children: [
+                  // Check if there's frame coordinates.
+                  // // If there is build frame and put media inside frame.
+                  // // If there isn't just build media.
+                  if (x1 != null)
+                    Center(
+                      child: SizedBox(
+                        width: canvasWidth * scale,
+                        height: canvasHeight * scale,
+                        child: Stack(
+                          children: [
+                            _buildMediaFrame(),
+                            Positioned(
+                              left: x1! * scale,
+                              top: y1! * scale,
+                              width: (x2! - x1!) * scale,
+                              height: (y2! - y1!) * scale,
+                              child: ClipRect(
+                                child: _buildMedia((y2! - y1!) * scale),
+                              ),
+                            ),
+                            // If it's a 'BCM' frame (from templates)
+                            //  build another frame on top for rounded corners
+                            if (creationType == 'bcm') _buildMediaFrame(),
+                            // Check if there's any ticker positions in frame
+                            // // If there are 2: place 2 on those positions
+                            // // If there is 1: place 1 in frame position and 2 ontop of media
+                            // // If there are none: place both in media
+                            if (frameTickerPositions.isNotEmpty)
+                              for (var fPos in frameTickerPositions)
+                              // Main position (usually bottom)
+                                if (fPos.index == 1)
+                                  Positioned(
+                                    key: ValueKey(fPos.index),
+                                    left: fPos.x1 * scale,
+                                    top: fPos.y1 * scale,
+                                    width: (fPos.x2 - fPos.x1) * scale,
+                                    height: (fPos.y2 - fPos.y1) * scale,
+                                    child: ClipRect(
+                                      child: _buildTickers(
+                                        (fPos.y2 - fPos.y1) * scale,
+                                        tickerMain,
+                                        key: _tickerKeyFor(fPos.index),
+                                        inFrame: true,
+                                        fontSize: fPos.fontSize!,
+                                        fontColor: fPos.fontColor,
+                                      ),
+                                    ),
+                                  )
+                              // Secondary position (usually top)
+                                else
+                                  Positioned(
+                                    key: ValueKey(fPos.index),
+                                    left: fPos.x1 * scale,
+                                    top: fPos.y1 * scale,
+                                    width: (fPos.x2 - fPos.x1) * scale,
+                                    height: (fPos.y2 - fPos.y1) * scale,
+                                    child: ClipRect(
+                                      child: _buildTickers(
+                                        (fPos.y2 - fPos.y1) * scale,
+                                        tickerSecondary,
+                                        key: _tickerKeyFor(fPos.index),
+                                        inFrame: true,
+                                        fontSize: fPos.fontSize!,
+                                        fontColor: fPos.fontColor,
+                                      ),
+                                    ),
+                                  ),
+                          ],
+                        ),
+                      ),
+                    )
+                  // Build media normally if there's no tickers
+                  else
+                    Center(child: _buildMedia(canvasHeight * scale)),
+
+                  // Show Buttons layout when _shoButtons is true
+                  //  (set to true by ActivityMonitor)
+                  AnimatedSwitcher(
+                    duration: const Duration(milliseconds: 200),
+                    transitionBuilder: (child, animation) {
+                      return FadeTransition(opacity: animation, child: child);
+                    },
+                    child: _showButtons ? _buildButtonShowcase() : null,
+                  ),
+
+                  // Show Settings screen when _showSettings is true
+                  //  (set to true by clickon on Settings button)
+                  if (_showSettings)
+                    FloatingSettingsBox(
+                      // When connected: 
+                      //  prepare media to create list of items and show them
+                      onConnected: (onProgress) async {
+                        await _prepareMedia(
+                          startChangeChecks: true,
+                          onDownloadProgress: onProgress,
+                        );
+                        final error = _preloadError;
+                        if (error != null) {
+                          throw error;
+                        }
+                      },
+                      // When disconnected:
+                      //  delete all media saved and in lists, stop all timers.
+                      onDisconnected: () => _onDisconnect(),
+                      // Close this box
+                      onCloseSettings: () {
+                        setState(() {
+                          _showSettings = false;
+                        });
+                      },
+                      // Try and connect to system to see if it exists.
+                      tryConnect: (String systemId) async {
+                        if(_hasNetworkConnection == false) {
+                          throw StateError('No internet connection');
+                        }
+                        return await _apiCall.tryConnect(systemId);
+                      },
+                    ),
+                  
+                  // Show no internet connection (Later place this in buttonshowcase)
+                  if (_hasNetworkConnection == false)
+                    Align(
+                      alignment: Alignment.topLeft,
                       child: Stack(
+                        alignment: Alignment.topLeft,
                         children: [
-                          _buildMediaFrame(),
-                          Positioned(
-                            left: x1! * scale,
-                            top: y1! * scale,
-                            width: (x2! - x1!) * scale,
-                            height: (y2! - y1!) * scale,
-                            child: ClipRect(child: _buildMedia()),
+                          // White silhouette behind the original transparent image
+                          Transform.translate(
+                            offset: const Offset(-2.5, -2.5),
+                            child: ColorFiltered(
+                              colorFilter: const ColorFilter.mode(
+                                Colors.black,
+                                BlendMode.srcIn,
+                              ),
+                              child: Image.asset(
+                                'assets/no-internet.png',
+                                width: 85,
+                              ),
+                            ),
                           ),
-                          if (creationType == 'bcm') _buildMediaFrame(),
+
+                          Image.asset(
+                            'assets/no-internet.png',
+                            width: 80,
+                            color: Colors.red,
+                          ),
                         ],
                       ),
                     ),
-                  )
-                else
-                  Center(child: _buildMedia()),
-                Positioned(
-                  right: 16,
-                  bottom: 16,
-                  child: _buildNextPlaylistButton(),
-                ),
-              ],
+                ],
+              ),
             );
           },
         ),
       ),
+    );
+  }
+
+  // Build the actual media
+  // Build the tickers on top of media
+  Widget _buildMedia(double mediaHeight) {
+    return Stack(
+      alignment: Alignment.bottomCenter,
+      children: [
+        _buildMediaContent(mediaHeight),
+        if (frameTickerPositions.isEmpty) ...[
+          Positioned(
+            key: ValueKey(1),
+            left: 0,
+            right: 0,
+            bottom: -5,
+            child: _buildTickers(
+              mediaHeight,
+              tickerMain,
+              key: _tickerKeyFor(1),
+            ),
+          ),
+          Positioned(
+            key: ValueKey(0),
+            left: 0,
+            right: 0,
+            top: 0,
+            child: _buildTickers(
+              mediaHeight,
+              tickerSecondary,
+              key: _tickerKeyFor(2),
+            ),
+          ),
+        ] else if (frameTickerPositions.length == 1 &&
+            tickerSecondary.isNotEmpty)
+          Positioned(
+            key: ValueKey(0),
+            left: 0,
+            right: 0,
+            bottom: 5,
+            child: _buildTickers(
+              mediaHeight,
+              tickerSecondary,
+              key: _tickerKeyFor(
+                frameTickerPositions.single.index == 1 ? 2 : -1,
+              ),
+            ),
+          ),
+      ],
     );
   }
 
@@ -692,19 +1461,91 @@ class _VideoAppState extends State<VideoApp> {
   // //  and Image.file on app
   // // Video loading using Videoplayer and controller
   // // Loading screen while media gets downloaded
-  Widget _buildMedia() {
+  Widget _buildMediaContent(double mediaHeight) {
+    ScreenError? screenError;
+
     if (_isPreparingMedia) {
       return const CircularProgressIndicator();
     }
+
     // Show any error if there is one
     if (_preloadError != null) {
-      return Padding(
-        padding: const EdgeInsets.all(24),
-        child: Text(
-          'Could not download media:\n$_preloadError',
-          textAlign: TextAlign.center,
-        ),
-      );
+      final media = _currentMedia;
+      final localPath = media?.localPath;
+      if (!kIsWeb &&
+          media != null &&
+          localPath != null &&
+          File(localPath).existsSync()) {
+        return Image.file(
+          File(localPath),
+          fit: BoxFit.contain,
+          height: double.infinity,
+          width: double.infinity,
+        );
+      }
+
+      switch (_preloadError!.statusCode) {
+        case 403:
+          _scheduleCriticalErrorHandling(_preloadError!);
+          screenError = ScreenError(
+            403, 
+            'Another screen is already connected to the BCM Media Control Center (MCC) with the current code.', 
+            'Open settings to setup a new connection'
+          );
+          break;
+        case 404:
+          _scheduleCriticalErrorHandling(_preloadError!);
+          screenError = ScreenError(
+            404, 
+            'Unable to connect with the BCM Media Control Center (MCC)', 
+            'Open settings to setup a new connection'
+          );
+          break;
+        case 408:
+          if (_mediaLinks.isEmpty) {
+            screenError = ScreenError(
+              408, 
+              'Unable to retrieve content from the BCM Media Control Center (MCC)', 
+              'No content to show'
+            );
+          }
+          break;
+        case 480:
+          if (_mediaLinks.isEmpty) {
+            screenError = ScreenError(
+              480, 
+              'Unable to refresh.\nPlease check internet connection', 
+              'No content to show'
+            );
+          }
+          break;
+        case 500:
+          if (_mediaLinks.isEmpty) {
+            screenError = ScreenError(
+              500, 
+              'Unable to retrieve content from the BCM Media Control Center (MCC)', 
+              'No content to show'
+            );
+          }
+          break;
+        case 600:
+          screenError = ScreenError(
+            600, 
+            'Not connected with BCM Media Control Center (MCC)', 
+            'Please connect this screen with your environment of the MCC'
+          );
+          break;
+        default:
+          screenError = ScreenError(
+            0, 
+            'No content available', 
+            ''
+          );
+      }
+    
+      if (screenError != null) {
+        return _buildScreenError(screenError, mediaHeight);
+      }
     }
 
     // If there's a video error, skip media and display the error temporarily.
@@ -722,6 +1563,7 @@ class _VideoAppState extends State<VideoApp> {
     // If there's an image error, skip media and display the error temporarily.
     if (_imageError != null) {
       _skipMedia();
+
       return Padding(
         padding: const EdgeInsets.all(24),
         child: Text(
@@ -733,21 +1575,24 @@ class _VideoAppState extends State<VideoApp> {
 
     // Placeholder if no media available
     if (_mediaLinks.isEmpty) {
-      return Image.asset(
-        'assets/placeholder-green.png',
-        fit: BoxFit.contain,
-        height: double.infinity,
-        width: double.infinity,
+      screenError = ScreenError(
+        0, 
+        'No content available at current moment.', 
+        ''
       );
+
+      return _buildScreenError(screenError, mediaHeight);
     }
 
     final media = _currentMedia!;
+
+    Widget child;
 
     // Return Image on web
     // Return Image File on web
     if (media.type == 'image') {
       if (kIsWeb) {
-        return _imagePath == null
+        child = _imagePath == null
             ? const CircularProgressIndicator()
             : Image(
                 image: _activeImageProvider!,
@@ -759,30 +1604,155 @@ class _VideoAppState extends State<VideoApp> {
                   return const SizedBox.shrink();
                 },
               );
+      } else {
+        child = _imagePath == null
+            ? const CircularProgressIndicator()
+            : Image.file(
+                File(_imagePath!),
+                fit: BoxFit.contain,
+                height: double.infinity,
+                width: double.infinity,
+                errorBuilder: (context, error, stackTrace) {
+                  _handleMediaImageError(media, error);
+                  return const SizedBox.shrink();
+                },
+              );
       }
-      return _imagePath == null
-          ? const CircularProgressIndicator()
-          : Image.file(
-              File(_imagePath!),
-              fit: BoxFit.contain,
-              height: double.infinity,
-              width: double.infinity,
-              errorBuilder: (context, error, stackTrace) {
-                _handleMediaImageError(media, error);
-                return const SizedBox.shrink();
-              },
-            );
+    } else {
+      // Return Video if its not an image
+      return _controller?.value.isInitialized ?? false
+          ? AspectRatio(
+              aspectRatio: _controller!.value.aspectRatio,
+              child: VideoPlayer(_controller!),
+            )
+          : const CircularProgressIndicator();
     }
 
-    // Return Video if its not an image
-    return _controller?.value.isInitialized ?? false
-        ? AspectRatio(
-            aspectRatio: _controller!.value.aspectRatio,
-            child: VideoPlayer(_controller!),
-          )
-        : const CircularProgressIndicator();
+    return ClipRect(
+      child: AnimatedSwitcher(
+        duration: const Duration(milliseconds: 1000),
+        switchInCurve: Curves.easeInOut,
+        switchOutCurve: Curves.easeInOut,
+        transitionBuilder: (child, animation) {
+          return FadeTransition(
+            opacity: animation,
+            child: child,
+          );
+        },
+        child: SizedBox.expand(
+          key: ValueKey(_currentLinkIndex),
+          child: child,
+        ),
+      ),
+    );
+
+    // // Return Image on web
+    // // Return Image File when not on web
+    // if (media.type == 'image') {
+    //   if (kIsWeb) {
+    //     return _imagePath == null
+    //         ? const CircularProgressIndicator()
+    //         : Image(
+    //             image: _activeImageProvider!,
+    //             fit: BoxFit.contain,
+    //             height: double.infinity,
+    //             width: double.infinity,
+    //             errorBuilder: (context, error, stackTrace) {
+    //               _handleMediaImageError(media, error);
+    //               return const SizedBox.shrink();
+    //             },
+    //           );
+    //   }
+    //   return _imagePath == null
+    //       ? const CircularProgressIndicator()
+    //       : Image.file(
+    //           File(_imagePath!),
+    //           fit: BoxFit.contain,
+    //           height: double.infinity,
+    //           width: double.infinity,
+    //           errorBuilder: (context, error, stackTrace) {
+    //             _handleMediaImageError(media, error);
+    //             return const SizedBox.shrink();
+    //           },
+    //         );
+    // }
+
+    // // Return Video if its not an image
+    // return _controller?.value.isInitialized ?? false
+    //     ? AspectRatio(
+    //         aspectRatio: _controller!.value.aspectRatio,
+    //         child: VideoPlayer(_controller!),
+    //       )
+    //     : const CircularProgressIndicator();
   }
 
+  // Widget to show errors
+  // // 403 & 404 : Stop playing media, show error
+  // // 500 & No internet error (480) : Continue playing media. If no content show error.
+  // // No connection (600) : Show error
+  // // No content to show (0) : Show error
+  Widget _buildScreenError(ScreenError screenError, double mediaHeight) {
+    return SizedBox(
+      width: 500/ mediaHeight * 1000,
+      height: 500 / mediaHeight * 1000,
+      // decoration: BoxDecoration(border: Border.all()),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Expanded(
+            child: Column(
+              mainAxisAlignment: MainAxisAlignment.center,
+              children: [
+                Image.asset(
+                  'assets/placeholder-logo.png',
+                  width: mediaHeight,
+                  // height: mediaHeight/4,
+                ),
+                Text( // Error message
+                  // Message
+                  '${screenError.message}',
+                  style: TextStyle(
+                    color: Color.fromARGB(255, 255, 98, 0),
+                    fontWeight: FontWeight(1000),
+                    fontSize: mediaHeight / 20,
+                  ),
+                  textAlign: TextAlign.center,
+                ),
+                Text(''),
+                Text( // Instructions message
+                  // Message
+                  '${screenError.instructions}',
+                  style: TextStyle(
+                    color: Color.fromARGB(255, 255, 133, 57),
+                    fontWeight: FontWeight(1000),
+                    fontSize: mediaHeight / 30,
+                  ),
+                  textAlign: TextAlign.center,
+                ),
+              ],
+            ),
+          ),
+          if(screenError.statusCode != 0)
+            Align( // Status code
+              alignment: Alignment.bottomLeft,
+              child: Padding(
+                padding: const EdgeInsets.all(12),
+                child: Text(
+                  'Error ${screenError.statusCode}',
+                  style: TextStyle(
+                    color: Colors.grey, 
+                    fontSize: mediaHeight / 30
+                  ),
+                ),
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+
+  // Handle media image error if there is an error.
+  // Schedules task before other Async tasks
   void _handleMediaImageError(MediaLink media, Object error) {
     if (!identical(_currentMedia, media) || _imageError != null) return;
     scheduleMicrotask(() {
@@ -795,27 +1765,47 @@ class _VideoAppState extends State<VideoApp> {
     });
   }
 
+  // Check for preload error
+  // // 403 or 404: Stop media immediately
+  // // 500, No Content or No Internet: If empty show error otherwise keep playing
+  // // Not connected to system: show error
+  bool _checkForPreloadError() {
+    switch (_preloadError?.statusCode) {
+      case 403 || 404:
+        _scheduleCriticalErrorHandling(_preloadError!);
+        return true;
+      case 408 || 480 || 500:
+        if (_mediaLinks.isEmpty) {
+          return true;
+        }
+        return false;
+      case 600:
+        return true;
+      default:
+        return true;
+    }
+  }
+
+  // Build frames
+  // // Image.network on web
+  // // Image.file when not on web
   Widget _buildMediaFrame() {
     if (_isPreparingMedia) {
       return const CircularProgressIndicator();
     }
-    if (_preloadError != null) {
+    if (_preloadError != null && _checkForPreloadError()) {
       return Padding(
         padding: const EdgeInsets.all(24),
         child: Text(
           'Could not download media:\n$_preloadError',
           textAlign: TextAlign.center,
+          style: const TextStyle(color: Colors.white),
         ),
       );
     }
 
     if (_frameLinks.isEmpty) {
-      return Image.asset(
-        'assets/placeholder.png',
-        fit: BoxFit.contain,
-        height: double.infinity,
-        width: double.infinity,
-      );
+      return Padding(padding: const EdgeInsets.all(24));
     }
 
     final media = _currentMediaFrame!;
@@ -846,38 +1836,260 @@ class _VideoAppState extends State<VideoApp> {
           );
   }
 
+  // Build tickers
+  Widget _buildTickers(
+    double mediaHeight,
+    List<String> tickerString, {
+    Key? key,
+    // ignore: non_constant_identifier_names
+    bool LtoR = false,
+    bool inFrame = false,
+    int fontSize = 0,
+    Color? fontColor = Colors.white,
+  }) {
+    final percent = 0.10;
+    double fontSizeInternal = mediaHeight * percent;
+    if (fontSize != 0) {
+      fontSizeInternal = fontSize.toDouble() * (mediaHeight * 0.01);
+    }
+
+    bool border = true;
+    Color textColor = Colors.white;
+    Color borderColor = Colors.black;
+    if (fontColor != null && fontColor != Colors.white) {
+      border = false;
+      textColor = fontColor;
+    }
+
+    final borderWidth = fontSizeInternal * 0.12;
+    final tickerSpeed = 1 * fontSizeInternal;
+
+    // Custom ticker made for this program
+    // Can be fully changed
+    return CustomTicker(
+      key: key,
+      tickerString,
+      tickerSpeed: tickerSpeed,
+      tickerFontSize: fontSizeInternal,
+      tickerSymbol: '•',
+      leftToRight: LtoR,
+      border: border,
+      borderColor: borderColor,
+      borderWidth: borderWidth,
+      textColor: textColor,
+    );
+  }
+
+  // Build the screen to show all buttons
+  // // Shows container top and bottom with black gradient to mimmick video players
+  // // Builds Next Playlist button
+  // // Builds Settings button
+  Widget _buildButtonShowcase() {
+    Color gradientColor = Colors.black;
+    Color buttonColor = Colors.deepOrange;
+    Color buttonHoverColor = Colors.deepOrangeAccent;
+
+    return Stack(
+      children: [
+        Container(
+          // Gradient Top
+          decoration: BoxDecoration(
+            gradient: LinearGradient(
+              begin: Alignment.topCenter,
+              end: Alignment.bottomCenter,
+              // end: Alignment(0, 1),
+              colors: <Color>[
+                gradientColor,
+                Color.fromARGB(0, 0, 0, 0),
+                Color.fromARGB(0, 0, 0, 0),
+                Color.fromARGB(0, 0, 0, 0),
+              ], // Gradient from https://learnui.design/tools/gradient-generator.html
+            ),
+          ),
+        ),
+        Container(
+          // Gradient Bottom
+          decoration: BoxDecoration(
+            gradient: LinearGradient(
+              begin: Alignment.bottomCenter,
+              end: Alignment.topCenter,
+              colors: <Color>[
+                gradientColor,
+                Color.fromARGB(0, 0, 0, 0),
+                Color.fromARGB(0, 0, 0, 0),
+                Color.fromARGB(0, 0, 0, 0),
+              ], // Gradient from https://learnui.design/tools/gradient-generator.html
+            ),
+          ),
+        ),
+
+        Positioned(
+          right: 16,
+          bottom: 16,
+          child: _buildNextPlaylistButton(buttonColor, buttonHoverColor),
+        ),
+        Positioned(
+          right: 16,
+          top: 16,
+          child: _buildSettingsButton(buttonColor, buttonHoverColor),
+        ),
+        if (fullScreenMonitor.canFullScreen)
+          Positioned(
+            left: 16,
+            top: 16,
+            child: _buildFullScreenButton(Colors.transparent, Color.fromARGB(100, 100, 100, 100)),
+          ),
+      ],
+    );
+  }
+
   // Button to re-ask API data for testing
-  Widget _buildNextPlaylistButton() {
+  Widget _buildNextPlaylistButton(Color buttonColor, Color hoverColor) {
     return AnimatedSwitcher(
       duration: const Duration(milliseconds: 250),
       transitionBuilder: (child, animation) => ScaleTransition(
         scale: animation,
         child: FadeTransition(opacity: animation, child: child),
       ),
-      child: FloatingActionButton.extended(
-        key: const ValueKey('sample-button'),
-        backgroundColor: const Color.fromARGB(98, 59, 128, 255),
-        hoverColor: const Color.fromARGB(97, 45, 119, 255),
-        foregroundColor: Colors.white,
-        elevation: 0,
-        onPressed: () {
-          if (_isPreparingMedia) return;
+      child: MouseRegion(
+        onEnter: (_) => setState(() => _isNextPlaylistButtonHovered = true),
+        onExit: (_) => setState(() => _isNextPlaylistButtonHovered = false),
+        child: FloatingActionButton.extended(
+          key: const ValueKey('next-playlist-button'),
+          focusNode: _nextPlaylistButtonFocusNode,
+          backgroundColor: buttonColor,
+          focusColor: hoverColor,
+          hoverColor: hoverColor,
+          shape: RoundedRectangleBorder(
+            side: BorderSide(
+              width: 3,
+              color:
+                  _isNextPlaylistButtonHovered ||
+                      _nextPlaylistButtonFocusNode.hasFocus
+                  ? Colors.white
+                  : Colors.transparent,
+            ),
+            borderRadius: BorderRadiusGeometry.circular(10),
+          ),
+          foregroundColor: Colors.white,
+          elevation: 0,
+          onPressed: () async {
+            if (_isPreparingMedia) return;
 
-          if (_mediaLinks.isEmpty) {
-            setState(() {
-              _preloadError = null;
-            });
-            unawaited(_checkForMediaChanges(checkPayload: true));
-          } else {
-            setState(() {
-              _checkPayload = true;
-            });
-          }
-        },
-        icon: const Icon(Icons.play_arrow),
-        label: const Text('Refresh A'),
+            if (_mediaLinks.isEmpty) {
+              setState(() {
+                _preloadError = null;
+              });
+
+              await _getDownloadProgress(checkPayload: true);
+            } else {
+              setState(() {
+                _checkPayload = true;
+              });
+            }
+          },
+          icon: const Icon(Icons.play_arrow),
+          label: const Text('Refresh'),
+        ),
       ),
     );
+  }
+
+  // Button to open Floating Settings Box
+  Widget _buildSettingsButton(Color buttonColor, Color hoverColor) {
+    return AnimatedSwitcher(
+      duration: const Duration(milliseconds: 250),
+      transitionBuilder: (child, animation) => ScaleTransition(
+        scale: animation,
+        child: FadeTransition(opacity: animation, child: child),
+      ),
+      child: MouseRegion(
+        onEnter: (_) => setState(() => _isSettingsButtonHovered = true),
+        onExit: (_) => setState(() => _isSettingsButtonHovered = false),
+        child: FloatingActionButton.extended(
+          key: const ValueKey('settings-button'),
+          focusNode: _settingsButtonFocusNode,
+          backgroundColor: buttonColor,
+          focusColor: hoverColor,
+          hoverColor: hoverColor,
+          shape: RoundedRectangleBorder(
+            side: BorderSide(
+              width: 3,
+              color:
+                  _isSettingsButtonHovered || _settingsButtonFocusNode.hasFocus
+                  ? Colors.white
+                  : Colors.transparent,
+            ),
+            borderRadius: BorderRadiusGeometry.circular(10),
+          ),
+          foregroundColor: Colors.white,
+          elevation: 0,
+          onPressed: () {
+            setState(() {
+              _showSettings = true;
+            });
+          },
+          icon: const Icon(Icons.play_arrow),
+          label: const Text('Settings'),
+        ),
+      ),
+    );
+  }
+
+  // Button that sets screen to Full Screen or not
+  Widget _buildFullScreenButton(Color buttonColor, Color hoverColor) {
+    return AnimatedSwitcher(
+      duration: const Duration(milliseconds: 250),
+      transitionBuilder: (child, animation) => ScaleTransition(
+        scale: animation,
+        child: FadeTransition(opacity: animation, child: child),
+      ),
+      child: MouseRegion(
+        onEnter: (_) => setState(() => _isFullScreenButtonHovered = true),
+        onExit: (_) => setState(() => _isFullScreenButtonHovered = false),
+        child: FloatingActionButton.extended(
+          key: const ValueKey('full-screen-button'),
+          focusNode: _fullScreenButtonFocusNode,
+          backgroundColor: buttonColor,
+          focusColor: hoverColor,
+          hoverColor: hoverColor,
+          shape: RoundedRectangleBorder(
+            side: BorderSide(
+              width: 3,
+              color:
+                  _isFullScreenButtonHovered ||
+                      _fullScreenButtonFocusNode.hasFocus
+                  ? Colors.white
+                  : Color.fromARGB(100, 100, 100, 100),
+            ),
+            borderRadius: BorderRadiusGeometry.circular(10),
+          ),
+          foregroundColor: Colors.white,
+          elevation: 0,
+          onPressed: () {
+            fullScreenMonitor.toggleFullScreen();
+          },
+          // icon: const Icon(Icons.crop_free),
+          label: fullScreenMonitor.getIsFullScreen() ? const Icon(Icons.fullscreen_exit) : const Icon(Icons.fullscreen),
+        ),
+      ),
+    );
+  }
+
+  // Restart Timers after app has been to background.
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed) {
+      // Restart the periodic timer.
+      _startChangeChecks();
+
+      // Continue playing video
+      setState(() {
+        if(_controller != null && _controller!.value.isInitialized) {
+          _controller!.play();
+        }
+      });
+    }
   }
 
   // Dispose of the controller and cancel the timer when the widget is disposed.
@@ -886,9 +2098,16 @@ class _VideoAppState extends State<VideoApp> {
     _imageTimer?.cancel();
     _frameTimer?.cancel();
     _reloadTimer?.cancel();
-    _controller?.dispose();
+    _nextPlaylistButtonFocusNode.removeListener(_handleButtonFocusChange);
+    _settingsButtonFocusNode.removeListener(_handleButtonFocusChange);
+    _fullScreenButtonFocusNode.removeListener(_handleButtonFocusChange);
+    _nextPlaylistButtonFocusNode.dispose();
+    _settingsButtonFocusNode.dispose();
+    _fullScreenButtonFocusNode.dispose();
+    unawaited(_connectivitySubscription?.cancel());
     _scheduleCheckTimer?.cancel();
     _payloadCheckTimer?.cancel();
+    _tickerCheckTimer?.cancel();
     var controller = _controller;
     unawaited(() async {
       await controller?.dispose();

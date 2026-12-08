@@ -1,5 +1,5 @@
 import 'package:flutter_test/flutter_test.dart';
-import 'package:flutter_video_test/api_xml_handler.dart';
+import 'package:flutter_video_test/api/api_xml_handler.dart';
 
 void main() {
   final handler = ApiXmlHandler();
@@ -8,12 +8,13 @@ void main() {
     test(
       'converts block position and size into rectangle coordinates',
       () async {
-        const xml = '''
-<Root>
-  <VB_BlockPosition>120;45</VB_BlockPosition>
-  <VB_BlockSize>640;360</VB_BlockSize>
-</Root>
-''';
+        const xml = 
+        '''
+          <Root>
+            <VB_BlockPosition>120;45</VB_BlockPosition>
+            <VB_BlockSize>640;360</VB_BlockSize>
+          </Root>
+        ''';
 
         final coordinates = await handler.getCoordinates(xml);
 

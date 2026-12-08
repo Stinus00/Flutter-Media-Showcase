@@ -1,7 +1,8 @@
 import 'package:flutter/services.dart';
-import 'package:flutter_video_test/frame_link.dart';
-import 'package:flutter_video_test/media_link.dart';
+import 'package:flutter_video_test/classes/frame_link.dart';
+import 'package:flutter_video_test/classes/media_link.dart';
 import 'package:flutter_cache_manager/flutter_cache_manager.dart';
+import 'package:flutter_video_test/classes/ticker_link.dart';
 
 import 'dart:developer';
 import 'dart:js_interop';
@@ -53,6 +54,7 @@ class MediaCacher {
   // Go through the list to download/cache all media.
   Future<List<dynamic>> cacheAllMedia({
     required List<dynamic> links,
+    void Function(int completed, int total)? onProgress,
   }) async {
     final downloadedLinks = <dynamic>[];
     DefaultCacheManager().emptyCache();
@@ -61,7 +63,7 @@ class MediaCacher {
       var path = '';
       switch (media.type) {
         case 'image':
-          path = await _cacheWebImage(media.id, media.link, null);
+          path = await _cacheWebMedia(media.id, media.link, 'images', null);
           if (path == '') break;
           downloadedLinks.add(
             MediaLink(
@@ -75,7 +77,7 @@ class MediaCacher {
           );
           break;
         case 'video':
-          path = await _cacheWebVideo(media.id, media.link, null);
+          path = await _cacheWebMedia(media.id, media.link, 'videos', null);
           if (path == '') break;
           downloadedLinks.add(
             MediaLink(
@@ -89,7 +91,7 @@ class MediaCacher {
           );
           break;
         case 'frame':
-          path = await _cacheWebFrame(media.id, media.link, null);
+          path = await _cacheWebMedia(media.id, media.link, 'frames', null);
           if (path == '') break;
           downloadedLinks.add(
             FrameLink(
@@ -102,13 +104,26 @@ class MediaCacher {
               x1: media.x1,
               y1: media.y1,
               x2: media.x2,
-              y2: media.y2
+              y2: media.y2,
+              frameTickerPositions: media.frameTickerPositions,
+            ),
+          );
+          break;
+        case 'ticker':
+          downloadedLinks.add(
+            TickerLink(
+              id: media.id,
+              link: media.link,
+              type: media.type,
+              creationType: media.creationType,
+              tickerStrings: media.tickerStrings
             ),
           );
           break;
         default:
           break;
       }
+      onProgress?.call(downloadedLinks.length, links.length);
     }
 
     return downloadedLinks;
@@ -127,6 +142,7 @@ class MediaCacher {
     return web.URL.createObjectURL(blob);
   }
 
+  // Load video from IndexedDB and return a blob URL.
   Future<String> loadVideoBlobUrlFromIndexedDB(String id) async {
     return _getOrCreateBlobUrl('videos:$id', () async {
       final bytes = await getMediaWeb('videos', id);
@@ -154,8 +170,8 @@ class MediaCacher {
     });
   }
 
-  // Get or create a blob URL for the given key. 
-  // // If the blob URL is already cached, return it. 
+  // Get or create a blob URL for the given key.
+  // // If the blob URL is already cached, return it.
   // // Otherwise, create a new blob URL using the provided `create` function and cache it.
   Future<String> _getOrCreateBlobUrl(
     String key,
@@ -173,6 +189,67 @@ class MediaCacher {
         _blobUrlCache.remove(key);
       }
       rethrow;
+    }
+  }
+
+  Future<String> _cacheWebMedia(
+    String id,
+    String url,
+    String storeString,
+    void Function(double progress)? onProgress,
+  ) async {
+    // Check if media exists
+    // If exists skip download part
+    if (await containsMediaWeb(storeString, id)) {
+      final bytes = await getMediaWeb(storeString, id);
+      if (bytes != null && bytes.isNotEmpty) {
+        return url;
+      }
+    }
+
+    int maxRetries = 3;
+    int attempt = 0;
+    Duration initialDelay = const Duration(seconds: 1); // seconds
+
+    while (true) {
+      attempt++;
+      try {
+        // Get media in bytes
+        final response = await Dio().get<List<int>>(
+          url,
+          options: Options(
+            responseType: ResponseType.bytes,
+          ), // Set the response type to `bytes`.
+        );
+
+        if (response.statusCode != 200 || response.data == null) {
+          throw Exception('[media_downloader.dart] Failed to download media');
+        }
+
+        final bytes = Uint8List.fromList(response.data!);
+
+        final db = await database;
+
+        final txn = db.transaction(storeString, idbModeReadWrite);
+        final store = txn.objectStore(storeString);
+
+        await store.put({'bytes': bytes}, id);
+
+        await txn.completed;
+
+        return url; // Return the media url for retrieval later
+      } catch (e) {
+        log('Error caching media: $e');
+        if (attempt >= maxRetries) {
+          log('Max retries reached. Giving up on caching media.');
+          return '';
+        } else {
+          final delay = initialDelay * (1 << (attempt - 1)); // Exponential backoff
+          log('Retrying in ${delay.inSeconds} seconds...');
+          await Future.delayed(delay);
+          continue; // Retry the download
+        }
+      }
     }
   }
 
@@ -218,24 +295,13 @@ class MediaCacher {
       await txn.completed;
     } catch (e) {
       log('Error caching video: $e');
-      rethrow;
+      return '';
+      // rethrow;
     }
 
     return url; // Return the video ID for retrieval later
   }
 
-  // // Load video from IndexedDB and return a blob URL.
-  // Future<String> loadVideoBlobUrlFromIndexedDB(String id) async {
-  //   return _getOrCreateBlobUrl('videos:$id', () async {
-  //     final bytes = await getMediaWeb('videos', id);
-  //     if (bytes == null || bytes.isEmpty) {
-  //       throw StateError(
-  //         'Video bytes are missing or empty in IndexedDB for "$id".',
-  //       );
-  //     }
-  //   }
-  // }
-                               
   // Put image into IndexedDB
   Future<String> _cacheWebImage(
     String imageId,
@@ -277,33 +343,13 @@ class MediaCacher {
     return url; // Return the image url for retrieval later
   }
 
-  // // Get or create a blob URL for the given key.
-  // // // If the blob URL is already cached, return it.
-  // // // Otherwise, create a new blob URL using the provided `create` function and cache it.
-  // Future<String> _getOrCreateBlobUrl(
-  //   String key,
-  //   Future<String> Function() create,
-  // ) async {
-  //   final cached = _blobUrlCache[key];
-  //   if (cached != null) return cached;
-
-  //   final txn = db.transaction('images', idbModeReadWrite);
-  //   final store = txn.objectStore('images');
-
-  //   await store.put({'bytes': bytes}, imageId);
-
-  //   await txn.completed;
-
-  //   return url; // Return the image url for retrieval later
-  // }
-
-  // Put image into IndexedDB
+  // Put frame into IndexedDB
   Future<String> _cacheWebFrame(
     String frameId,
     String url,
     void Function(double progress)? onProgress,
   ) async {
-    // Check if image exists in database.
+    // Check if frame exists in database.
     // If it does skip download part.
     if (await containsMediaWeb('frames', frameId)) {
       final bytes = await getMediaWeb('frames', frameId);
@@ -312,7 +358,7 @@ class MediaCacher {
       }
     }
 
-    // Get image in bytes format.
+    // Get frame in bytes format.
     final response = await Dio().get<List<int>>(
       url,
       options: Options(
@@ -397,6 +443,7 @@ class MediaCacher {
     return keys.whereType<String>().toSet();
   }
 
+  // Remove blobURL in dictionary
   void forgetBlobUrlWeb(String store, String id) {
     _blobUrlCache.remove('$store:$id');
   }
