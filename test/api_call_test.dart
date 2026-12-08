@@ -1102,6 +1102,15 @@ void main() {
       await tempDirectory.delete(recursive: true);
     });
 
+    test('No Media; build mediaLinks lists using buildMediaLinks', () async {
+      List<MediaLink> list;
+      list = await apiCall.buildMediaFromResponse(
+        jsonEncode(decodeScheduleResponse()),
+        now: DateTime(2026, 10, 5, 9)
+      );
+      expect(list, isEmpty);
+    });
+
     test('Yes Shuffle; build mediaLinks lists using buildMediaLinks', () async {
       List<MediaLink> list;
       list = await apiCall.buildMediaFromResponse(
@@ -1145,6 +1154,16 @@ void main() {
 
       expect(list, hasLength(5));
       expect(mappedList, listIds);
+    });
+
+    test('build no framelinks', () async {
+      List<FrameLink> list;
+      list = await apiCall.buildFramesFromResponse(
+        jsonEncode(decodeScheduleResponse()),
+        now: DateTime(2026, 10, 5, 11)
+      );
+
+      expect(list, isEmpty);
     });
 
     test('build frameLinks lists using buildFrameLinks', () async {
@@ -1191,6 +1210,18 @@ void main() {
 
       expect(list1, isEmpty);
       expect(list2, hasLength(1));
+    });
+  
+    test('Geen; build tickerLinks lists using buildTickerLinks', () async {
+      List<TickerLink> list1;
+      List<TickerLink> list2;
+      (list1, list2) = await apiCall.buildTickersFromResponse(
+        jsonEncode(decodeScheduleResponse()),
+        now: DateTime(2026, 10, 5, 17, 30)
+      );
+
+      expect(list1, isEmpty);
+      expect(list2, isEmpty);
     });
   });
 
