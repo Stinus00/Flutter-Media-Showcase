@@ -876,26 +876,26 @@ class ApiCall {
     }
 
     final currentTime = now ?? DateTime.now();
-    final startOfWeek = DateTime(
+    final startOfToday = DateTime(
       currentTime.year,
       currentTime.month,
-      currentTime.day - currentTime.weekday + 1,
+      currentTime.day,
     );
-    final endOfWeek = startOfWeek.add(const Duration(days: 7));
+    final endOfWeek = startOfToday.add(const Duration(days: 7));
     final duration = end.difference(start);
     final recurrenceRule = (slide['recurrence_rule'] as String?)?.trim();
 
     if (recurrenceRule == null || recurrenceRule.isEmpty) {
-      return start.isBefore(endOfWeek) && end.isAfter(startOfWeek);
+      return start.isBefore(endOfWeek) && end.isAfter(startOfToday);
     }
 
     final rule = _parseRecurrenceRule(slide, start, recurrenceRule);
-    return rule.between(startOfWeek.subtract(duration), endOfWeek).any((
+    return rule.between(startOfToday.subtract(duration), endOfWeek).any((
       occurrenceStart,
     ) {
       final occurrenceEnd = occurrenceStart.add(duration);
       return occurrenceStart.isBefore(endOfWeek) &&
-          occurrenceEnd.isAfter(startOfWeek);
+          occurrenceEnd.isAfter(startOfToday);
     });
   }
 
