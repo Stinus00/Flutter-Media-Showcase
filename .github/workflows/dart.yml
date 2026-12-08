@@ -16,7 +16,7 @@ jobs:
   flutter-ci:
     name: Flutter CI
     environment: Flutter Media
-    runs-on: ubuntu-latest
+    runs-on: xcode-27
 
     steps:
       - name: Checkout repository
