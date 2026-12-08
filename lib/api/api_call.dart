@@ -266,12 +266,18 @@ class ApiCall {
   Future<(List<TickerLink>, List<TickerLink>)> rebuildTickersForCurrentSchedules({
     DateTime? now,
     void Function(int completed, int total)? onProgress,
+    bool useSavedTickerStrings = false,
   }) async {
     final responseJson = _pendingResponseJson ?? _currentResponseJson;
     if (responseJson == null) {
       throw StateError('Media must be loaded before rebuilding the playlist.');
     }
-    return _buildTickersFromResponse(responseJson, now: now ?? DateTime.now(), onProgress: onProgress);
+    return _buildTickersFromResponse(
+      responseJson, 
+      now: now ?? DateTime.now(), 
+      onProgress: onProgress,
+      useSavedTickerStrings: useSavedTickerStrings,
+    );
   }
 
   // Get the media Ids gathered from response

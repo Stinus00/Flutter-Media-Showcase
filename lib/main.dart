@@ -685,7 +685,8 @@ class _VideoAppState extends State<VideoApp> with WidgetsBindingObserver {
             onDownloadProgress?.call('frames', completed, total),);
     final updatedTickerLinks = await _apiCall
         .rebuildTickersForCurrentSchedules(onProgress: (completed, total) =>
-            onDownloadProgress?.call('tickers', completed, total),);
+            onDownloadProgress?.call('tickers', completed, total),
+            useSavedTickerStrings: !_hasNetworkConnection!);
 
       // Clear everything for future use
       _isChangingVideo = true;
