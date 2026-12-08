@@ -15,6 +15,7 @@ on:
 jobs:
   flutter-ci:
     name: Flutter CI
+    environment: Flutter Media
     runs-on: ubuntu-latest
 
     steps:
