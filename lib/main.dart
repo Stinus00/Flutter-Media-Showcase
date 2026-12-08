@@ -172,7 +172,7 @@ class _VideoAppState extends State<VideoApp> with WidgetsBindingObserver {
     _fullScreenButtonFocusNode.addListener(_handleButtonFocusChange);
     unawaited(WakelockPlus.enable());
     if (kIsWeb) {
-      _reloadTimer = Timer(const Duration(hours: 12), reloadPage);
+      _reloadTimer = Timer(const Duration(hours: 12), reloadPage); // 12 Hours
     }
 
     VideoPlayerMediaKit.ensureInitialized(
@@ -586,6 +586,22 @@ class _VideoAppState extends State<VideoApp> with WidgetsBindingObserver {
     await WidgetsBinding.instance.endOfFrame;
     if (!mounted) return;
 
+    final systemData = await SystemDataLoginFile().readIds();
+    final mccAppId = systemData?.$1;
+    final systemId = systemData?.$2;
+
+    if( mccAppId == null || 
+        mccAppId.isEmpty || 
+        systemId == null || 
+        systemId.isEmpty
+    ) {
+      await _prepareMedia(startChangeChecks: startChangeChecks);
+      setState(() {
+        _preloadError = ApiException(600, 'No System ID found');
+      });
+      return;
+    }
+
     _downloadProgress.value = 'Starting Download...';
 
     final messenger = _scaffoldMessengerKey.currentState;
@@ -669,7 +685,8 @@ class _VideoAppState extends State<VideoApp> with WidgetsBindingObserver {
             onDownloadProgress?.call('frames', completed, total),);
     final updatedTickerLinks = await _apiCall
         .rebuildTickersForCurrentSchedules(onProgress: (completed, total) =>
-            onDownloadProgress?.call('tickers', completed, total),);
+            onDownloadProgress?.call('tickers', completed, total),
+            useSavedTickerStrings: !_hasNetworkConnection!);
 
       // Clear everything for future use
       _isChangingVideo = true;
@@ -1675,10 +1692,10 @@ class _VideoAppState extends State<VideoApp> with WidgetsBindingObserver {
   // // No connection (600) : Show error
   // // No content to show (0) : Show error
   Widget _buildScreenError(ScreenError screenError, double mediaHeight) {
-    return Container(
-      width: 500,
-      height: 500,
-      decoration: BoxDecoration(border: Border.all()),
+    return SizedBox(
+      width: 500/ mediaHeight * 1000,
+      height: 500 / mediaHeight * 1000,
+      // decoration: BoxDecoration(border: Border.all()),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
@@ -1688,24 +1705,16 @@ class _VideoAppState extends State<VideoApp> with WidgetsBindingObserver {
               children: [
                 Image.asset(
                   'assets/placeholder-logo.png',
-                  // width: 85,
+                  width: mediaHeight,
+                  // height: mediaHeight/4,
                 ),
-                // const Text( // Logo (REPLACE)
-                //   'BCM Logo',
-                //   style: TextStyle(
-                //     color: Color.fromARGB(255, 255, 98, 0),
-                //     fontWeight: FontWeight(1000),
-                //     fontSize: 50,
-                //   ),
-                //   textAlign: TextAlign.center,
-                // ),
                 Text( // Error message
                   // Message
                   '${screenError.message}',
                   style: TextStyle(
                     color: Color.fromARGB(255, 255, 98, 0),
                     fontWeight: FontWeight(1000),
-                    fontSize: 30,
+                    fontSize: mediaHeight / 20,
                   ),
                   textAlign: TextAlign.center,
                 ),
@@ -1716,7 +1725,7 @@ class _VideoAppState extends State<VideoApp> with WidgetsBindingObserver {
                   style: TextStyle(
                     color: Color.fromARGB(255, 255, 133, 57),
                     fontWeight: FontWeight(1000),
-                    fontSize: 20,
+                    fontSize: mediaHeight / 30,
                   ),
                   textAlign: TextAlign.center,
                 ),
@@ -1730,7 +1739,10 @@ class _VideoAppState extends State<VideoApp> with WidgetsBindingObserver {
                 padding: const EdgeInsets.all(12),
                 child: Text(
                   'Error ${screenError.statusCode}',
-                  style: const TextStyle(color: Colors.grey, fontSize: 20),
+                  style: TextStyle(
+                    color: Colors.grey, 
+                    fontSize: mediaHeight / 30
+                  ),
                 ),
               ),
             ),
@@ -2070,6 +2082,13 @@ class _VideoAppState extends State<VideoApp> with WidgetsBindingObserver {
     if (state == AppLifecycleState.resumed) {
       // Restart the periodic timer.
       _startChangeChecks();
+
+      // Continue playing video
+      setState(() {
+        if(_controller != null && _controller!.value.isInitialized) {
+          _controller!.play();
+        }
+      });
     }
   }
 
