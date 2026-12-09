@@ -1,0 +1,80 @@
+name: Windows CD
+
+# run after validate workflow has completed and the current branch is 'main'
+on:
+  workflow_run:
+      workflows: ['Validate']
+      types: [completed]
+      branches:
+        - main
+        - dev
+
+jobs:
+  flutter-ci:
+    name: Windows CD
+    environment: Flutter Media
+    runs-on: windows-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Flutter
+        uses: subosito/flutter-action@v2
+        with:
+          flutter-version: '3.47.9'
+          channel: stable
+          cache: true
+
+      - name: Show Flutter version
+        run: flutter --version
+
+      - name: Install dependencies
+        run: flutter pub get
+
+      - name: Create Secrets
+        env:
+          # # API URL
+          API_URL1: ${{ secrets.API_URL1 }}
+          API_URL2: ${{ secrets.API_URL2 }}
+          # # API headers
+          API_HEADER: ${{ secrets.API_HEADER }}
+          API_UUID_HEADER: ${{ secrets.API_UUID_HEADER }}
+          # # API key
+          API_KEY: ${{ secrets.API_KEY }}
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          umask 077
+
+          printf '%s\n' \
+            "API_URL1=$API_URL1" \
+            "API_URL2=$API_URL2" \
+            "API_HEADER=$API_HEADER" \
+            "API_UUID_HEADER=$API_UUID_HEADER" \
+            "API_KEY=$API_KEY" \
+            > .env
+
+          dart run build_runner build --delete-conflicting-outputs
+
+          rm -f .env
+
+      - name: Build Windows
+        run: flutter build windows --release
+
+      - name: Package Windows app
+        shell: pwsh
+        run: |
+          Compress-Archive `
+            -Path 'build/windows/x64/runner/Release/*' `
+            -DestinationPath 'build/windows/flutter-windows-release.zip' `
+            -Force
+
+      - name: Upload Windows build
+        uses: actions/upload-artifact@v4
+        with:
+          name: flutter-windows-release
+          path: build/windows/flutter-windows-release.zip
+          if-no-files-found: error
+          retention-days: 7
