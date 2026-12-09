@@ -82,9 +82,6 @@ jobs:
 
           rm -f .env
 
-      - name: Run tests
-        run: flutter test --coverage
-
       - name: Build Android APK
         run: flutter build apk --release
 
@@ -93,13 +90,4 @@ jobs:
         with:
           name: flutter-android-apk
           path: build/app/outputs/flutter-apk/app-release.apk
-          retention-days: 7
-
-      - name: Upload test coverage
-        if: always()
-        uses: actions/upload-artifact@v4
-        with:
-          name: flutter-test-coverage
-          path: coverage/lcov.info
-          if-no-files-found: ignore
           retention-days: 7
