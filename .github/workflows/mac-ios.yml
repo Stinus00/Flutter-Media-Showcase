@@ -1,15 +1,13 @@
 name: Flutter CI/CD Apple
 
+# run after validate workflow has completed and the current branch is 'beta'
 on:
-  push:
-    branches:
-      - main
-      - dev
-  pull_request:
-    branches:
-      - main
-      - dev
-  workflow_dispatch:
+  workflow_run:
+      workflows: ['Validate']
+      types: [completed]
+      branches:
+        - main
+        - dev
 
 jobs:
   flutter-ci:
