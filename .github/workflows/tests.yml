@@ -1,7 +1,14 @@
-# run after validate workflow has completed and the current branch is 'beta'
+name: Validate
+
 on:
-    workflow_run:
-        workflows: ['Validate']
-        types: [completed]
-        branches:
-            - 'beta'
+  push:
+    branches:
+      - main
+      - dev
+  pull_request:
+    branches:
+      - main
+      - dev
+  workflow_dispatch:
+
+jobs:
