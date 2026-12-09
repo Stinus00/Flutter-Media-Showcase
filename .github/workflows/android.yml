@@ -1,5 +1,5 @@
 
-name: Android CD
+name: Android & Web CD
 
 # run after validate workflow has completed and the current branch is 'beta'
 on:
@@ -8,10 +8,11 @@ on:
       types: [completed]
       branches:
         - main
+        - dev
 
 jobs:
   flutter-ci:
-    name: Android CD
+    name: Android & Web CD
     environment: Flutter Media
     runs-on: ubuntu-latest
 
@@ -89,4 +90,14 @@ jobs:
         with:
           name: flutter-android-apk
           path: build/app/outputs/flutter-apk/app-release.apk
+          retention-days: 7
+
+      - name: Build web
+        run: flutter build web --release
+
+      - name: Upload web build artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: flutter-web-build
+          path: build/web/
           retention-days: 7

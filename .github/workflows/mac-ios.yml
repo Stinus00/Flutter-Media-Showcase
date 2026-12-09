@@ -1,12 +1,13 @@
 name: Apple CD
 
-# run after validate workflow has completed and the current branch is 'beta'
+# run after validate workflow has completed and the current branch is 'main'
 on:
   workflow_run:
       workflows: ['Validate']
       types: [completed]
       branches:
         - main
+        - dev
 
 jobs:
   flutter-ci:
