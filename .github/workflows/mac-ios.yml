@@ -1,0 +1,93 @@
+name: Apple CD
+
+# run after validate workflow has completed and the current branch is 'beta'
+on:
+  workflow_run:
+      workflows: ['Validate']
+      types: [completed]
+      branches:
+        - main
+
+jobs:
+  flutter-ci:
+    name: Apple CD
+    environment: Flutter Media
+    runs-on: macos-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Flutter
+        uses: subosito/flutter-action@v2
+        with:
+          flutter-version: '3.47.9'
+          channel: stable
+          cache: true
+
+      - name: Show Flutter version
+        run: flutter --version
+
+      - name: Install dependencies
+        run: flutter pub get
+
+      - name: Create Secrets
+        env:
+          # # API URL
+          API_URL1: ${{ secrets.API_URL1 }}
+          API_URL2: ${{ secrets.API_URL2 }}
+          # # API headers
+          API_HEADER: ${{ secrets.API_HEADER }}
+          API_UUID_HEADER: ${{ secrets.API_UUID_HEADER }}
+          # # API key
+          API_KEY: ${{ secrets.API_KEY }}
+        run: |
+          set -euo pipefail
+
+          umask 077
+
+          printf '%s\n' \
+            "API_URL1=$API_URL1" \
+            "API_URL2=$API_URL2" \
+            "API_HEADER=$API_HEADER" \
+            "API_UUID_HEADER=$API_UUID_HEADER" \
+            "API_KEY=$API_KEY" \
+            > .env
+
+          dart run build_runner build --delete-conflicting-outputs
+
+          rm -f .env
+
+      - name: Build iOS without code signing
+        run: flutter build ios --release --no-codesign
+
+      - name: Package iOS app
+        run: |
+          ditto -c -k --sequesterRsrc --keepParent \
+            build/ios/iphoneos/Runner.app \
+            build/ios/Runner-unsigned.zip
+
+      - name: Upload iOS build
+        uses: actions/upload-artifact@v4
+        with:
+          name: ios-unsigned
+          path: build/ios/Runner-unsigned.zip
+          if-no-files-found: error
+          retention-days: 7
+
+      # - name: Build macOS
+      #   run: flutter build macos --release --no-codesign
+
+      # - name: Package macOS app
+      #   run: |
+      #     ditto -c -k --sequesterRsrc --keepParent \
+      #       build/macos/Build/Products/Release/*.app \
+      #       build/macos/macos-release.zip
+
+      # - name: Upload macOS build
+      #   uses: actions/upload-artifact@v4
+      #   with:
+      #     name: macos-release
+      #     path: build/macos/macos-release.zip
+      #     if-no-files-found: error
+      #     retention-days: 7
