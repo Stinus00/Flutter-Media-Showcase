@@ -1,4 +1,4 @@
-name: Flutter CI/CD Apple
+name: Apple CD
 
 # run after validate workflow has completed and the current branch is 'beta'
 on:
@@ -11,7 +11,7 @@ on:
 
 jobs:
   flutter-ci:
-    name: Build iOS and macOS
+    name: Apple CD
     environment: Flutter Media
     runs-on: macos-latest
 
