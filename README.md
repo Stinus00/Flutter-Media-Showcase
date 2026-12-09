@@ -6,7 +6,7 @@ A flutter project for viewing video's, images, frames and tickers, managed by th
   Install flutter using this guide: https://docs.flutter.dev/install
   You might have to reload Visual Studio Code.
 
-  Create a secret.json file in the assets/json folder containing API key, header and link. (Will be changed later)
+  Create a .env file in the root folder containing API url, API Headers and API key.
 
   Use either "flutter run" and follow the instructions or click on "Start Debugging".
 
