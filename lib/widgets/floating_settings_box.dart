@@ -135,10 +135,10 @@ class _FloatingSettingsBoxState extends State<FloatingSettingsBox> {
   Widget _buildTextInput({
     required Key key,
     required String text,
-    required String hintText,
-    required TextInputTypeCustom type,
+    required TextInputTypeCustom type, // text, email, code, password
     required FocusNode focusNode,
     required TextEditingController controller,
+    String hintText = '',
     bool capitalize = false,
     bool obscureText = false,
     String obscureCharacter = '*',
@@ -391,6 +391,8 @@ class _FloatingSettingsBoxState extends State<FloatingSettingsBox> {
                 }
 
                 // Set focusnodes in a list to be used
+                // // _startReadOnly is when a System ID is already in place
+                // //   and the disconnect button is available to be pressed. 
                 List<FocusNode> focusNodes = [
                   _closeFocusNode,
                   _systemIdFocusNode,
@@ -423,6 +425,7 @@ class _FloatingSettingsBoxState extends State<FloatingSettingsBox> {
                         event.logicalKey == LogicalKeyboardKey.arrowDown ||
                         event.logicalKey == LogicalKeyboardKey.arrowLeft ||
                         event.logicalKey == LogicalKeyboardKey.arrowRight)) {
+                  // Submit (Connect) button
                   if (focusNodes[currentIndex] == _submitFocusNode) {
                     if (event.logicalKey == LogicalKeyboardKey.arrowRight) {
                       _cancelFocusNode.requestFocus();
@@ -433,6 +436,7 @@ class _FloatingSettingsBoxState extends State<FloatingSettingsBox> {
                       }
                     }
                   } else 
+                  // Disconnect button
                   if (focusNodes[currentIndex] == _disconnectFocusNode) {
                     if (event.logicalKey == LogicalKeyboardKey.arrowRight) {
                       _cancelFocusNode.requestFocus();
@@ -446,6 +450,7 @@ class _FloatingSettingsBoxState extends State<FloatingSettingsBox> {
                       }
                     }
                   } else
+                  // Cancel button
                   if (focusNodes[currentIndex] == _cancelFocusNode) {
                     if (event.logicalKey == LogicalKeyboardKey.arrowLeft) {
                       if(focusNodes.contains(_submitFocusNode)) {
@@ -464,6 +469,7 @@ class _FloatingSettingsBoxState extends State<FloatingSettingsBox> {
                       }
                     }
                   } else
+                  // MCC ID left
                   if (focusNodes[currentIndex] == _mccId1FocusNode) {
                     if (event.logicalKey == LogicalKeyboardKey.arrowRight) {
                       _mccId2FocusNode.requestFocus();
@@ -475,6 +481,7 @@ class _FloatingSettingsBoxState extends State<FloatingSettingsBox> {
                       _systemIdFocusNode.requestFocus();
                     }
                   } else
+                  // MCC ID right
                   if (focusNodes[currentIndex] == _mccId2FocusNode) {
                     if (event.logicalKey == LogicalKeyboardKey.arrowLeft) {
                       _mccId1FocusNode.requestFocus();
@@ -636,7 +643,7 @@ class _FloatingSettingsBoxState extends State<FloatingSettingsBox> {
                       padding: const EdgeInsets.symmetric(vertical: 16),
                       child: Row(
                         children: [
-                          // If not readonly show submit button
+                          // If not readonly show submit (connect) button
                           //  else show disconnect button
                           !_startReadOnly ?
                           Expanded(
