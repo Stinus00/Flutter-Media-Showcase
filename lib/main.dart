@@ -163,7 +163,7 @@ class _VideoAppState extends State<VideoApp> with WidgetsBindingObserver {
 
     // Enable fullscreen
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      if(!kIsWeb) fullScreenMonitor.setFullScreen(true);
+      if(!kIsWeb && defaultTargetPlatform != TargetPlatform.windows) fullScreenMonitor.setFullScreen(true);
     });
 
     super.initState();
