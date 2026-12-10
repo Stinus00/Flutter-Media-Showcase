@@ -803,7 +803,12 @@ class _VideoAppState extends State<VideoApp> with WidgetsBindingObserver {
     VideoPlayerController? controller;
     if (!kIsWeb) {
       _videoPath = media.localPath;
-      controller = VideoPlayerController.file(File(_videoPath!));
+      // Turn on PlatformView for playing on 4K
+      // // Is a lot laggier then without it.
+      controller = VideoPlayerController.file(
+        File(_videoPath!),
+        // viewType: VideoViewType.platformView,
+      );
     } else {
       try {
         final blobUrl = await _mediaCacher.loadVideoBlobUrlFromIndexedDB(
@@ -811,7 +816,12 @@ class _VideoAppState extends State<VideoApp> with WidgetsBindingObserver {
         );
         if (!mounted) return;
         _videoPath = blobUrl;
-        controller = VideoPlayerController.networkUrl(Uri.parse(blobUrl));
+        // Turn on PlatformView for playing on 4K
+        // // Is a lot laggier then without it.
+        controller = VideoPlayerController.networkUrl(
+          Uri.parse(blobUrl),
+          // viewType: VideoViewType.platformView,
+        );
       } catch (error) {
         if (!mounted) return;
         setState(() {
@@ -1074,10 +1084,20 @@ class _VideoAppState extends State<VideoApp> with WidgetsBindingObserver {
           media.id!,
         );
         nextVideoPath = blobUrl;
-        nextController = VideoPlayerController.networkUrl(Uri.parse(blobUrl));
+        // Turn on PlatformView for playing on 4K
+        // // Is a lot laggier then without it.
+        nextController = VideoPlayerController.networkUrl(
+          Uri.parse(blobUrl),
+          // viewType: VideoViewType.platformView,
+        );
       } else {
         nextVideoPath = media.localPath!;
-        nextController = VideoPlayerController.file(File(nextVideoPath));
+        // Turn on PlatformView for playing on 4K
+        // // Is a lot laggier then without it.
+        nextController = VideoPlayerController.file(
+          File(nextVideoPath),
+          // viewType: VideoViewType.platformView,
+        );
       }
 
       final controllerToInitialize = nextController;
@@ -1118,6 +1138,7 @@ class _VideoAppState extends State<VideoApp> with WidgetsBindingObserver {
 
     await controller?.dispose();
     controller = null;
+
     await _evictActiveImage();
     await _checkPendingMediaChanges();
     _isChangingVideo = false;
@@ -1320,7 +1341,7 @@ class _VideoAppState extends State<VideoApp> with WidgetsBindingObserver {
                         ),
                       ),
                     )
-                  // Build media normally if there's no tickers
+                  // Build media normally if there's no frames
                   else
                     Center(child: _buildMedia(canvasHeight * scale)),
 
@@ -1621,10 +1642,16 @@ class _VideoAppState extends State<VideoApp> with WidgetsBindingObserver {
     } else {
       // Return Video if its not an image
       return _controller?.value.isInitialized ?? false
-          ? AspectRatio(
-              aspectRatio: _controller!.value.aspectRatio,
-              child: VideoPlayer(_controller!),
-            )
+          ? 
+          // AspectRatio(
+          //     aspectRatio: _controller!.value.aspectRatio,
+          //     // Turn on Key for platform view
+          //     child: 
+              VideoPlayer(
+                // key: Key(media.id!),
+                _controller!
+              )
+            // )
           : const CircularProgressIndicator();
     }
 
@@ -1645,45 +1672,6 @@ class _VideoAppState extends State<VideoApp> with WidgetsBindingObserver {
         ),
       ),
     );
-
-    // // Return Image on web
-    // // Return Image File when not on web
-    // if (media.type == 'image') {
-    //   if (kIsWeb) {
-    //     return _imagePath == null
-    //         ? const CircularProgressIndicator()
-    //         : Image(
-    //             image: _activeImageProvider!,
-    //             fit: BoxFit.contain,
-    //             height: double.infinity,
-    //             width: double.infinity,
-    //             errorBuilder: (context, error, stackTrace) {
-    //               _handleMediaImageError(media, error);
-    //               return const SizedBox.shrink();
-    //             },
-    //           );
-    //   }
-    //   return _imagePath == null
-    //       ? const CircularProgressIndicator()
-    //       : Image.file(
-    //           File(_imagePath!),
-    //           fit: BoxFit.contain,
-    //           height: double.infinity,
-    //           width: double.infinity,
-    //           errorBuilder: (context, error, stackTrace) {
-    //             _handleMediaImageError(media, error);
-    //             return const SizedBox.shrink();
-    //           },
-    //         );
-    // }
-
-    // // Return Video if its not an image
-    // return _controller?.value.isInitialized ?? false
-    //     ? AspectRatio(
-    //         aspectRatio: _controller!.value.aspectRatio,
-    //         child: VideoPlayer(_controller!),
-    //       )
-    //     : const CircularProgressIndicator();
   }
 
   // Widget to show errors

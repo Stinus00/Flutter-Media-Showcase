@@ -8,10 +8,10 @@ on:
       types: [completed]
       branches:
         - main
-        - dev
 
 jobs:
   flutter-ci:
+    if: github.event.workflow_run.event == 'push' && github.event.workflow_run.conclusion == 'success'
     name: Android & Web CD
     environment: Flutter Media
     runs-on: ubuntu-latest

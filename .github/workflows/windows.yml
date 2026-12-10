@@ -7,10 +7,10 @@ on:
       types: [completed]
       branches:
         - main
-        - dev
 
 jobs:
   flutter-ci:
+    if: github.event.workflow_run.event == 'push' && github.event.workflow_run.conclusion == 'success'
     name: Windows CD
     environment: Flutter Media
     runs-on: windows-latest
