@@ -1341,7 +1341,7 @@ class _VideoAppState extends State<VideoApp> with WidgetsBindingObserver {
                         ),
                       ),
                     )
-                  // Build media normally if there's no tickers
+                  // Build media normally if there's no frames
                   else
                     Center(child: _buildMedia(canvasHeight * scale)),
 
@@ -1642,14 +1642,16 @@ class _VideoAppState extends State<VideoApp> with WidgetsBindingObserver {
     } else {
       // Return Video if its not an image
       return _controller?.value.isInitialized ?? false
-          ? AspectRatio(
-              aspectRatio: _controller!.value.aspectRatio,
-              // Turn on Key for platform view
-              child: VideoPlayer(
+          ? 
+          // AspectRatio(
+          //     aspectRatio: _controller!.value.aspectRatio,
+          //     // Turn on Key for platform view
+          //     child: 
+              VideoPlayer(
                 // key: Key(media.id!),
                 _controller!
-              ),
-            )
+              )
+            // )
           : const CircularProgressIndicator();
     }
 
