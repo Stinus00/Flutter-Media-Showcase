@@ -4,6 +4,7 @@ A flutter project for viewing video's, images, frames and tickers, managed by th
 
 ## Setup:
   Install flutter using this guide: https://docs.flutter.dev/install
+  
   **!! MAKE SURE TO INSTALL FLUTTER VERSION 3.47.9. !! Later builds have deprecated packages**
   You might have to reload Visual Studio Code.
 
