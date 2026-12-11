@@ -315,14 +315,4 @@ class MediaDownloader {
   String _getFileExtension(String url) {
     return url.split('.').last;
   }
-
-  // Check if video is a link
-  bool _checkHttp(String link) {
-    return link.contains('http');
-  }
-
-  // Check if video is an asset
-  bool _checkAsset(String link) {
-    return link.contains('assets/');
-  }
 }
