@@ -60,10 +60,30 @@ class MediaDeletion {
   Future<void> _fullyDeleteMediaInDirectory(
     Directory directory,
   ) async {
-    if (!await directory.exists()) return;
-    await for (final entity in directory.list()) {
-      entity.delete();
+    int attempt = 0;
+    const maxAttempt = 3;
+    Duration initialDelay = const Duration(seconds: 1); // seconds
+    while (true) {
+      attempt++;
+      try {
+        if (!await directory.exists()) return;
+        await for (final entity in directory.list()) {
+          entity.delete();
+        }
+        await directory.delete();
+        break;
+      } catch (e) {
+        debugPrint('Failed to download, retrying... Attempt: $attempt/$maxAttempt');
+
+        // Rethrow exception if attempt limit exceeded
+        if (attempt > maxAttempt) {
+          rethrow;
+        }
+
+        // Wait for for a delay before retrying.
+        final delay = initialDelay * (1 << (attempt - 1));
+        await Future.delayed(delay);
+      }
     }
-    await directory.delete();
   }
 }
